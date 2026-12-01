@@ -3,6 +3,7 @@ import {
   hashDeviceSecret,
   isTrustCurrent,
   nextKampalaMidnight,
+  passwordFingerprint,
   type TrustedDeviceRow,
 } from './mobile-trusted-device'
 
@@ -46,40 +47,61 @@ describe('hashDeviceSecret', () => {
   })
 })
 
+describe('passwordFingerprint', () => {
+  it('is 64 hex chars, stable, and differs per hash', () => {
+    const f = passwordFingerprint('$2b$12$abc')
+    expect(f).toMatch(/^[0-9a-f]{64}$/)
+    expect(passwordFingerprint('$2b$12$abc')).toBe(f)
+    expect(passwordFingerprint('$2b$12$abd')).not.toBe(f)
+  })
+
+  it('is null without a password hash', () => {
+    for (const v of [null, undefined, '', 7]) expect(passwordFingerprint(v)).toBeNull()
+  })
+})
+
 describe('isTrustCurrent', () => {
+  const FP = passwordFingerprint('$2b$12$abc')
   const now = new Date('2026-11-30T12:00:00Z')
   const row = (over: Partial<TrustedDeviceRow> = {}): TrustedDeviceRow => ({
     id: 't1',
     trusted_at: '2026-11-30T06:00:00Z',
     trusted_until: '2026-11-30T21:00:00Z',
     revoked_at: null,
+    password_fingerprint: FP,
     ...over,
   })
 
   it('trusts a row from earlier today', () => {
-    expect(isTrustCurrent(row(), now, null)).toBe(true)
+    expect(isTrustCurrent(row(), now, null, FP)).toBe(true)
   })
 
   it('asks again after midnight', () => {
-    expect(isTrustCurrent(row(), new Date('2026-11-30T21:00:00Z'), null)).toBe(false)
+    expect(isTrustCurrent(row(), new Date('2026-11-30T21:00:00Z'), null, FP)).toBe(false)
   })
 
   it('asks again when revoked', () => {
-    expect(isTrustCurrent(row({ revoked_at: '2026-11-30T10:00:00Z' }), now, null)).toBe(false)
+    expect(isTrustCurrent(row({ revoked_at: '2026-11-30T10:00:00Z' }), now, null, FP)).toBe(false)
   })
 
   it('asks again when the password changed after the code was entered', () => {
-    expect(isTrustCurrent(row(), now, '2026-11-30T08:00:00Z')).toBe(false)
+    expect(isTrustCurrent(row(), now, '2026-11-30T08:00:00Z', FP)).toBe(false)
   })
 
   it('keeps trust when the password changed before the code was entered', () => {
-    expect(isTrustCurrent(row(), now, '2026-11-29T08:00:00Z')).toBe(true)
+    expect(isTrustCurrent(row(), now, '2026-11-29T08:00:00Z', FP)).toBe(true)
+  })
+
+  it('asks again when the password hash differs from the one trust was granted under', () => {
+    expect(isTrustCurrent(row(), now, null, passwordFingerprint('$2b$12$other'))).toBe(false)
+    expect(isTrustCurrent(row({ password_fingerprint: null }), now, null, FP)).toBe(false)
+    expect(isTrustCurrent(row(), now, null, null)).toBe(false)
   })
 
   it('fails closed on missing or garbled dates', () => {
-    expect(isTrustCurrent(null, now, null)).toBe(false)
-    expect(isTrustCurrent(row({ trusted_until: 'nope' }), now, null)).toBe(false)
-    expect(isTrustCurrent(row({ trusted_at: '' }), now, null)).toBe(false)
-    expect(isTrustCurrent(row(), now, 'garbage')).toBe(false)
+    expect(isTrustCurrent(null, now, null, FP)).toBe(false)
+    expect(isTrustCurrent(row({ trusted_until: 'nope' }), now, null, FP)).toBe(false)
+    expect(isTrustCurrent(row({ trusted_at: '' }), now, null, FP)).toBe(false)
+    expect(isTrustCurrent(row(), now, 'garbage', FP)).toBe(false)
   })
 })

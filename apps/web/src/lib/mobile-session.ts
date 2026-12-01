@@ -13,8 +13,10 @@ export const MOBILE_SESSION_DAYS = 3
 export const MOBILE_PROFILE_COLUMNS = `
   id, email, role, tenant_id, synapse_id,
   full_name, first_name, last_name, is_admin, must_change_password,
-  email_verified_at, is_deleted, password_changed_at
+  email_verified_at, is_deleted, password_changed_at, password_hash
 `
+// password_hash is read only to fingerprint trusted phones; the response is
+// built field by field below and never includes it.
 
 const ROLE_KIND: Record<string, string> = {
   patient: 'patient',

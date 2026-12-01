@@ -3,7 +3,7 @@ import { accountStateResponse, classifyAccountState, verifyPassword, createAndSe
 import { supabaseAdmin } from '@synapse/db/admin'
 import { sendOtpEmail } from '@/lib/resend'
 import { issueMobileSession, mobileSessionScope } from '../../../../../lib/mobile-session'
-import { findCurrentTrust, hashDeviceSecret, recordTrustUse } from '../../../../../lib/mobile-trusted-device'
+import { findCurrentTrust, hashDeviceSecret, passwordFingerprint, recordTrustUse } from '../../../../../lib/mobile-trusted-device'
 
 const MAX_ATTEMPTS = 10
 const LOCKOUT_MINUTES = 30
@@ -102,6 +102,7 @@ export async function POST(req: NextRequest) {
       deviceHash,
       now,
       passwordChangedAt: profile.password_changed_at ?? null,
+      passwordFingerprint: passwordFingerprint(profile.password_hash),
     })
     if (trust) {
       const response = await issueMobileSession(req, {

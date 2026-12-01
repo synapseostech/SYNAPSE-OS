@@ -200,6 +200,25 @@ describe('POST /api/auth/mobile/login — once-a-day code', () => {
     expect(await res.json()).toMatchObject({ otpSent: true })
   })
 
+  it('a password changed by a route that does not set password_changed_at still ends the trust', async () => {
+    // e.g. mobile change-password, pharmacy admin reset: they only rewrite password_hash.
+    await signInWithCode(SECRET)
+    expect(state.tables.mobile_trusted_devices[0].password_fingerprint).toMatch(/^[0-9a-f]{64}$/)
+    state.tables.profiles[0].password_hash = 'new-hash'
+    const res = await login(req('/api/auth/mobile/login', { email: 'cashier@sadio.ug', password: 'pw', deviceSecret: SECRET }))
+    expect(await res.json()).toMatchObject({ otpSent: true })
+  })
+
+  it('the trust row never stores the password hash itself, and the response never echoes it', async () => {
+    await signInWithCode(SECRET)
+    expect(JSON.stringify(state.tables.mobile_trusted_devices[0])).not.toContain('"hash"')
+    const res = await login(req('/api/auth/mobile/login', { email: 'cashier@sadio.ug', password: 'pw', deviceSecret: SECRET }))
+    const text = await res.text()
+    expect(text).toContain('trusted_device')
+    expect(text).not.toContain('password_hash')
+    expect(text).not.toContain(SECRET)
+  })
+
   it('a revoked phone gets a code', async () => {
     await signInWithCode(SECRET)
     state.tables.mobile_trusted_devices[0].revoked_at = new Date().toISOString()

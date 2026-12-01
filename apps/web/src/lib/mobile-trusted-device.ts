@@ -10,6 +10,11 @@
  * (`deviceSecret`). Only its SHA-256 is stored. The secret proves nothing on
  * its own: the password is always checked first, and every account-state gate
  * of the normal sign-in runs before trust is consulted.
+ *
+ * Trust is also bound to the password itself: each row keeps a fingerprint of
+ * the password hash it was granted under. Any route that changes the password
+ * changes the hash, which ends the trust, even a route that forgets to set
+ * `password_changed_at`.
  */
 import { createHash } from 'node:crypto'
 
@@ -37,11 +42,22 @@ export function hashDeviceSecret(value: unknown): string | null {
   return createHash('sha256').update(secret, 'utf8').digest('hex')
 }
 
+/**
+ * Fingerprint of the stored password hash at the moment trust was granted.
+ * Domain-separated SHA-256 of the hash (never of the password), so the row
+ * reveals nothing usable about the credential.
+ */
+export function passwordFingerprint(passwordHash: unknown): string | null {
+  if (typeof passwordHash !== 'string' || passwordHash.length === 0) return null
+  return createHash('sha256').update(`synapse.mobile-trust.v1:${passwordHash}`, 'utf8').digest('hex')
+}
+
 export type TrustedDeviceRow = {
   id: string
   trusted_at: string
   trusted_until: string
   revoked_at: string | null
+  password_fingerprint: string | null
 }
 
 /**
@@ -52,8 +68,12 @@ export function isTrustCurrent(
   row: TrustedDeviceRow | null | undefined,
   now: Date,
   passwordChangedAt: string | null | undefined,
+  currentPasswordFingerprint: string | null,
 ): boolean {
   if (!row || row.revoked_at) return false
+  // Granted under a different password hash (or either side unknown): ask.
+  if (!row.password_fingerprint || !currentPasswordFingerprint) return false
+  if (row.password_fingerprint !== currentPasswordFingerprint) return false
   const until = Date.parse(row.trusted_until)
   const since = Date.parse(row.trusted_at)
   if (!Number.isFinite(until) || !Number.isFinite(since)) return false
@@ -73,11 +93,18 @@ type Db = {
 
 export async function findCurrentTrust(
   db: Db,
-  params: { profileId: string; tenantId: string; deviceHash: string; now: Date; passwordChangedAt: string | null },
+  params: {
+    profileId: string
+    tenantId: string
+    deviceHash: string
+    now: Date
+    passwordChangedAt: string | null
+    passwordFingerprint: string | null
+  },
 ): Promise<TrustedDeviceRow | null> {
   const { data, error } = await db
     .from(TRUSTED_DEVICES_TABLE)
-    .select('id, trusted_at, trusted_until, revoked_at')
+    .select('id, trusted_at, trusted_until, revoked_at, password_fingerprint')
     .eq('profile_id', params.profileId)
     .eq('tenant_id', params.tenantId)
     .eq('device_hash', params.deviceHash)
@@ -86,7 +113,7 @@ export async function findCurrentTrust(
   // code is asked, exactly as before this change.
   if (error || !data) return null
   const row = data as TrustedDeviceRow
-  return isTrustCurrent(row, params.now, params.passwordChangedAt) ? row : null
+  return isTrustCurrent(row, params.now, params.passwordChangedAt, params.passwordFingerprint) ? row : null
 }
 
 export async function recordTrustUse(db: Db, row: TrustedDeviceRow, now: Date): Promise<void> {
@@ -104,13 +131,23 @@ export async function recordTrustUse(db: Db, row: TrustedDeviceRow, now: Date): 
 /** Called after a correct email code: trust this phone until the next Kampala midnight. */
 export async function trustDevice(
   db: Db,
-  params: { profileId: string; tenantId: string; deviceHash: string; now: Date; userAgent: string | null },
+  params: {
+    profileId: string
+    tenantId: string
+    deviceHash: string
+    now: Date
+    userAgent: string | null
+    passwordFingerprint: string | null
+  },
 ): Promise<void> {
+  // No fingerprint (no password on the account): never trust, always ask.
+  if (!params.passwordFingerprint) return
   const { error } = await db.from(TRUSTED_DEVICES_TABLE).upsert(
     {
       profile_id: params.profileId,
       tenant_id: params.tenantId,
       device_hash: params.deviceHash,
+      password_fingerprint: params.passwordFingerprint,
       trusted_at: params.now.toISOString(),
       trusted_until: nextKampalaMidnight(params.now).toISOString(),
       user_agent: params.userAgent ? params.userAgent.slice(0, 300) : null,

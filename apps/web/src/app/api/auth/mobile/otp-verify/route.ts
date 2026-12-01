@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { verifyOTP, listProfileWorkspaces, pickWorkspace } from '@synapse/auth'
 import { supabaseAdmin } from '@synapse/db/admin'
 import { issueMobileSession, mobileSessionScope, MOBILE_PROFILE_COLUMNS } from '../../../../../lib/mobile-session'
-import { hashDeviceSecret, trustDevice } from '../../../../../lib/mobile-trusted-device'
+import { hashDeviceSecret, passwordFingerprint, trustDevice } from '../../../../../lib/mobile-trusted-device'
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
@@ -71,6 +71,7 @@ export async function POST(req: NextRequest) {
       deviceHash,
       now: new Date(),
       userAgent: req.headers.get('user-agent'),
+      passwordFingerprint: passwordFingerprint(profile.password_hash),
     })
   }
 

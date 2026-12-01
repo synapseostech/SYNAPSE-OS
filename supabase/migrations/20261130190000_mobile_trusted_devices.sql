@@ -22,6 +22,9 @@ create table if not exists public.mobile_trusted_devices (
   profile_id       uuid not null references public.profiles(id) on delete cascade,
   tenant_id        uuid not null references public.tenants(id) on delete cascade,
   device_hash      text not null check (device_hash ~ '^[0-9a-f]{64}$'),
+  -- SHA-256 of the password hash the trust was granted under: any password
+  -- change, by any route, ends the trust.
+  password_fingerprint text not null check (password_fingerprint ~ '^[0-9a-f]{64}$'),
   trusted_at       timestamptz not null default now(),
   trusted_until    timestamptz not null,
   last_used_at     timestamptz,
