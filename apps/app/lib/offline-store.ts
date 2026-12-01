@@ -16,13 +16,9 @@ import {
   type SyncFlushSummary,
 } from '../../../packages/db/src/sync-runtime'
 import { apiRequest, ApiError } from './api'
-import {
-  decodeKey,
-  encodeKey,
-  decryptUtf8,
-  encryptUtf8,
-  generateOfflineKeyBytes,
-} from '../../../packages/db/src/offline-crypto'
+import { decodeKey, encodeKey } from '../../../packages/db/src/offline-crypto'
+import { makeOfflineCodec } from './offline-codec'
+import { newOfflineKeyBytes, nativeOfflineSealer } from './native-crypto'
 import {
   OFFLINE_STOCK_MAX_AGE_MS,
   OfflineStockError,
@@ -77,7 +73,9 @@ const activeTenantSyncs = new Map<string, Promise<SyncFlushSummary>>()
 async function getOrCreateOfflineAesKey(): Promise<Uint8Array> {
   const existing = await SecureStore.getItemAsync(OFFLINE_AES_KEY)
   if (existing) return decodeKey(existing)
-  const created = await generateOfflineKeyBytes()
+  // Not the shared key generator in offline-crypto.ts: it calls
+  // globalThis.crypto.getRandomValues, which Hermes does not have.
+  const created = newOfflineKeyBytes()
   await SecureStore.setItemAsync(OFFLINE_AES_KEY, encodeKey(created))
   return created
 }
@@ -89,16 +87,21 @@ async function getStore(): Promise<SQLiteSyncOutboxStore> {
         SQLite.openDatabaseAsync(DATABASE_NAME),
         getOrCreateOfflineAesKey(),
       ])
+      // Native AES-GCM (expo-crypto); the envelope matches the shared format.
+      const codec = makeOfflineCodec(await nativeOfflineSealer(keyBytes))
       const store = new SQLiteSyncOutboxStore(
         database as unknown as SyncSQLiteConnection,
-        {
-          encode: (json) => encryptUtf8(json, keyBytes),
-          decode: (stored) => decryptUtf8(stored, keyBytes),
-        },
+        codec,
       )
       await store.initialize()
       return store
     })()
+    // A failed open must not be cached: otherwise one bad start (a native
+    // module error, a locked database) fails every sale until the app is
+    // killed. The next call tries again.
+    storePromise.catch(() => {
+      storePromise = null
+    })
   }
   return storePromise
 }

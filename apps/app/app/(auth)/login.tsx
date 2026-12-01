@@ -50,6 +50,11 @@ export default function LoginScreen() {
         setStep('workspace')
         return
       }
+      if (result.signedIn) {
+        // Code already entered on this phone today: the password was enough.
+        router.replace('/')
+        return
+      }
       setTenantId(result.tenantId)
       setStep('otp')
     } catch (err: unknown) {

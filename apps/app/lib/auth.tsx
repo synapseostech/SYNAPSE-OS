@@ -6,6 +6,7 @@ import * as Notifications from 'expo-notifications'
 import * as Device from 'expo-device'
 import { ApiError, apiRequest } from './api'
 import { clearAllCache } from './cache'
+import { getLoginDeviceSecret } from './device-secret'
 
 const TOKEN_KEY = 'synapse_mobile_token'
 const BIOMETRIC_LAST_KEY = 'synapse_biometric_last_auth'
@@ -34,7 +35,9 @@ export interface WorkspaceOption {
 }
 
 export type LoginResult =
-  | { requiresWorkspace: false; tenantId: string; tenantName: string }
+  /** This phone entered a correct code earlier today: signed in with the password alone. */
+  | { requiresWorkspace: false; signedIn: true }
+  | { requiresWorkspace: false; signedIn: false; tenantId: string; tenantName: string }
   | { requiresWorkspace: true; workspaces: WorkspaceOption[] }
 
 interface AuthState {
@@ -140,12 +143,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(
     async (email: string, password: string, tenantId?: string): Promise<LoginResult> => {
       try {
-        const data = await apiRequest<{ otpSent: boolean; tenantId?: string; tenantName?: string }>(
+        const deviceSecret = await getLoginDeviceSecret()
+        const data = await apiRequest<{
+          otpSent: boolean
+          tenantId?: string
+          tenantName?: string
+          token?: string
+          user?: MobileUser
+        }>(
           '/api/auth/mobile/login',
-          { method: 'POST', body: { email, password, ...(tenantId ? { tenantId } : {}) } }
+          {
+            method: 'POST',
+            body: { email, password, ...(tenantId ? { tenantId } : {}), ...(deviceSecret ? { deviceSecret } : {}) },
+          }
         )
+        if (data.otpSent === false && data.token && data.user) {
+          await SecureStore.setItemAsync(TOKEN_KEY, data.token)
+          setState({ user: data.user, token: data.token, isLoading: false, isLocked: false })
+          registerPushToken(data.token, data.user.role).catch(() => {})
+          return { requiresWorkspace: false, signedIn: true }
+        }
         return {
           requiresWorkspace: false,
+          signedIn: false,
           tenantId: data.tenantId ?? '',
           tenantName: data.tenantName ?? '',
         }
@@ -166,9 +186,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const verifyLoginOtp = useCallback(async (email: string, otp: string, tenantId?: string) => {
+    const deviceSecret = await getLoginDeviceSecret()
     const data = await apiRequest<{ token: string; user: MobileUser }>(
       '/api/auth/mobile/otp-verify',
-      { method: 'POST', body: { email, otp, ...(tenantId ? { tenantId } : {}) } }
+      {
+        method: 'POST',
+        body: { email, otp, ...(tenantId ? { tenantId } : {}), ...(deviceSecret ? { deviceSecret } : {}) },
+      }
     )
     await SecureStore.setItemAsync(TOKEN_KEY, data.token)
     setState({ user: data.user, token: data.token, isLoading: false, isLocked: false })

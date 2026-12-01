@@ -2,11 +2,19 @@ import { NextRequest, NextResponse } from 'next/server'
 import { accountStateResponse, classifyAccountState, verifyPassword, createAndSendOTP, withMembershipSuspension, listProfileWorkspaces, pickWorkspace } from '@synapse/auth'
 import { supabaseAdmin } from '@synapse/db/admin'
 import { sendOtpEmail } from '@/lib/resend'
+import { issueMobileSession, mobileSessionScope } from '../../../../../lib/mobile-session'
+import { findCurrentTrust, hashDeviceSecret, passwordFingerprint, recordTrustUse } from '../../../../../lib/mobile-trusted-device'
 
 const MAX_ATTEMPTS = 10
 const LOCKOUT_MINUTES = 30
 
-/** Step 1: password verify → email OTP (no session until otp-verify). */
+/**
+ * Step 1: password verify → email OTP (no session until otp-verify).
+ *
+ * Exception: on a phone where this person entered a correct code earlier today
+ * (Kampala time) for this facility, the password alone issues the session —
+ * after every check below has passed. See lib/mobile-trusted-device.ts.
+ */
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
@@ -19,7 +27,7 @@ export async function POST(req: NextRequest) {
   const db = supabaseAdmin as any
   const { data: profile, error: profileErr } = await db
     .from('profiles')
-    .select('id, email, role, tenant_id, password_hash, login_attempts, locked_until, verification_status, email_verified_at, is_deleted')
+    .select('id, email, role, tenant_id, password_hash, login_attempts, locked_until, verification_status, email_verified_at, is_deleted, synapse_id, full_name, first_name, last_name, is_admin, must_change_password, password_changed_at')
     .eq('email', email)
     .single()
 
@@ -82,6 +90,33 @@ export async function POST(req: NextRequest) {
       },
       { status: 409 },
     )
+  }
+
+  const deviceHash = hashDeviceSecret(body.deviceSecret)
+  const { tenantId: scopeTenantId } = mobileSessionScope(profile, workspace)
+  if (deviceHash && scopeTenantId) {
+    const now = new Date()
+    const trust = await findCurrentTrust(db, {
+      profileId: profile.id,
+      tenantId: scopeTenantId,
+      deviceHash,
+      now,
+      passwordChangedAt: profile.password_changed_at ?? null,
+      passwordFingerprint: passwordFingerprint(profile.password_hash),
+    })
+    if (trust) {
+      const response = await issueMobileSession(req, {
+        profile,
+        email,
+        workspace,
+        extra: { otpSent: false, verifiedBy: 'trusted_device', trustedUntil: trust.trusted_until },
+      })
+      if (response.ok) {
+        await recordTrustUse(db, trust, now)
+        console.info('[auth/mobile/login] trusted-device sign-in', { profileId: profile.id, tenantId: scopeTenantId })
+      }
+      return response
+    }
   }
 
   let otp: string
