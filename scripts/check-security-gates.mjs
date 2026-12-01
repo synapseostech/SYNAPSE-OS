@@ -30,6 +30,8 @@ const ALLOWED_AUTH_EXECUTE = new Set([
   'public.is_platform_admin',
   'public.is_clinical_staff',
   'public.person_visible_to_tenant',
+  // Moved out of the API schema by 20261201160000; the person_* policies call it.
+  'private.person_visible_to_tenant',
   // Tenant resolution for the pharmacy RLS policies. Same role as
   // current_tenant_id(): security definer, revoked from public/anon, and it
   // returns only the tenants the caller belongs to.
