@@ -9,6 +9,7 @@ import type {
   Dhis2HealthStatus,
   Dhis2PushResult,
 } from "../dhis2/types"
+import { parseDhis2ImportSummary, type Dhis2ImportOutcome } from "../dhis2/import-summary"
 
 export type Dhis2Auth =
   | { type: "basic"; username: string; password: string }
@@ -112,8 +113,8 @@ class Dhis2AdapterImpl implements Dhis2Adapter {
     values: Dhis2DataValue[],
     period: string,
     orgUnit: string,
-    options?: { dataSet?: string | null },
-  ): Promise<{ ok: true; data: Dhis2PushResult } | { ok: false; code: string; message: string }> {
+    options?: { dataSet?: string | null; dryRun?: boolean },
+  ): Promise<{ ok: true; data: Dhis2PushResult & { outcome?: Dhis2ImportOutcome } } | { ok: false; code: string; message: string; outcome?: Dhis2ImportOutcome }> {
     const at = new Date().toISOString()
     const body = {
       dataSet: options?.dataSet ?? undefined,
@@ -146,7 +147,9 @@ class Dhis2AdapterImpl implements Dhis2Adapter {
     }
 
     try {
-      const res = await fetch(`${this.baseUrl}/api/dataValueSets`, {
+      const query = new URLSearchParams({ importStrategy: "CREATE_AND_UPDATE" })
+      if (options?.dryRun) query.set("dryRun", "true")
+      const res = await fetch(`${this.baseUrl}/api/dataValueSets?${query.toString()}`, {
         method: "POST",
         headers: {
           Accept: "application/json",
@@ -174,10 +177,23 @@ class Dhis2AdapterImpl implements Dhis2Adapter {
         })
         return failure
       }
-      const data: Dhis2PushResult = {
-        importCount: values.length,
-        mode: "live",
+      const outcome = parseDhis2ImportSummary(await res.json().catch(() => ({})))
+      if (!outcome.accepted) {
+        const failure = {
+          ok: false as const,
+          code: outcome.status === "ERROR" ? "DHIS2_IMPORT_ERROR" : "DHIS2_IMPORT_CONFLICT",
+          message: `DHIS2 import ${outcome.status}: ${outcome.counts.ignored} ignored, ${outcome.conflicts.length} conflict(s)${outcome.conflicts[0] ? ` e.g. ${outcome.conflicts[0].object}: ${outcome.conflicts[0].value}` : ""}`,
+          outcome,
+        }
+        this.recordedCalls.push({ at, method: "pushDataValueSet", period, orgUnit, dataSet: options?.dataSet ?? null, values, result: failure })
+        return failure
+      }
+      const data = {
+        importCount: outcome.counts.imported + outcome.counts.updated,
+        ignored: outcome.counts.ignored,
+        mode: "live" as const,
         remoteResponseRef: res.headers.get("location"),
+        outcome,
       }
       this.recordedCalls.push({
         at,

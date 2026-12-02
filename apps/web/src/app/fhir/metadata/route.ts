@@ -1,6 +1,11 @@
-import { NextResponse } from "next/server"
-import { buildCapabilityStatement } from "@synapse/interop"
+import { NextRequest, NextResponse } from 'next/server'
+import { buildCapabilityStatement } from '@synapse/interop/fhir'
+import { fhirBaseUrl } from '../_lib/serve'
 
-export async function GET() {
-  return NextResponse.json(buildCapabilityStatement())
+export const dynamic = 'force-dynamic'
+
+export async function GET(req: NextRequest) {
+  return NextResponse.json(buildCapabilityStatement(new Date(), fhirBaseUrl(req)), {
+    headers: { 'Content-Type': 'application/fhir+json; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+  })
 }
