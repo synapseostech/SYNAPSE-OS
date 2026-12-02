@@ -315,6 +315,41 @@ export default function PosScreen() {
       setLoading(false)
       return
     }
+    const tenantId = user.tenantId
+    // The catalogue this phone last saved, narrowed to the search and with
+    // stock already sold offline taken off.
+    const cachedView = async () => {
+      const cached = await loadCachedPharmacyCatalogue(tenantId)
+      if (!cached) return null
+      const remaining = await getPharmacySellableMap(tenantId)
+      const q = debounced.toLowerCase()
+      return {
+        stale: cached.stale,
+        products: cached.products
+          .filter((product) => {
+            if (!q) return true
+            return (
+              product.name.toLowerCase().includes(q) ||
+              String(product.sku ?? '').toLowerCase().includes(q) ||
+              String(product.barcode ?? '').toLowerCase().includes(q)
+            )
+          })
+          .map((product) => ({
+            ...product,
+            quantity: remaining.get(product.id) ?? sellableQuantityFromCatalogue(product),
+            unit: product.unit ?? 'unit',
+            requiresPrescription: product.requiresPrescription ?? false,
+            packages: product.packages ?? [],
+          })),
+      }
+    }
+    // Show the saved catalogue at once, so the till and its search answer
+    // without waiting for the network; the fresh list replaces it below.
+    const instant = await cachedView().catch(() => null)
+    if (instant && instant.products.length > 0) {
+      setProducts(instant.products)
+      setLoading(false)
+    }
     try {
       const path =
         debounced.length > 0
@@ -339,28 +374,9 @@ export default function PosScreen() {
       else if (status.pending > 0) setSyncBanner('pending')
       else setSyncBanner(null)
     } catch {
-      const cached = await loadCachedPharmacyCatalogue(user.tenantId)
+      const cached = await cachedView()
       if (cached) {
-        const remaining = await getPharmacySellableMap(user.tenantId)
-        setProducts(
-          cached.products
-            .filter((product) => {
-              if (!debounced) return true
-              const q = debounced.toLowerCase()
-              return (
-                product.name.toLowerCase().includes(q) ||
-                String(product.sku ?? '').toLowerCase().includes(q) ||
-                String(product.barcode ?? '').toLowerCase().includes(q)
-              )
-            })
-            .map((product) => ({
-              ...product,
-              quantity: remaining.get(product.id) ?? sellableQuantityFromCatalogue(product),
-              unit: product.unit ?? 'unit',
-              requiresPrescription: product.requiresPrescription ?? false,
-              packages: product.packages ?? [],
-            })),
-        )
+        setProducts(cached.products)
         setCatalogueStale(cached.stale)
         setSyncBanner(cached.stale ? 'stale' : 'offline')
       } else {
