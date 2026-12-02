@@ -146,7 +146,7 @@ export interface Dhis2Adapter {
     values: Dhis2DataValue[],
     period: string,
     orgUnit: string,
-    options?: { dataSet?: string | null },
+    options?: { dataSet?: string | null; dryRun?: boolean },
   ): Promise<{ ok: true; data: Dhis2PushResult } | { ok: false; code: string; message: string }>
   healthCheck(): Promise<Dhis2HealthStatus>
 }
