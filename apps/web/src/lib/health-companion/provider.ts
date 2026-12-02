@@ -49,15 +49,26 @@ export function createGroqProvider(options: {
   models: string[]
   fetchImpl?: typeof fetch
   maxTokens?: number
+  temperature?: number
+  /** Ask Groq for a single JSON object (the prompt must mention JSON). */
+  jsonMode?: boolean
 }): CompanionProvider {
   const fetchImpl = options.fetchImpl ?? fetch
   return {
     id: "groq",
     async complete({ messages, timeoutMs }) {
       let last: CompanionCompletion = { ok: false, provider: "groq", failure: "unavailable" }
+      // timeoutMs is the budget for the whole fallback chain, not per model,
+      // so falling through several models cannot outlive the function.
+      const deadline = Date.now() + timeoutMs
       for (const model of options.models) {
+        const remaining = deadline - Date.now()
+        if (remaining <= 250) {
+          if (last.failure === "unavailable") last = { ok: false, provider: "groq", failure: "timeout" }
+          break
+        }
         const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), timeoutMs)
+        const timer = setTimeout(() => controller.abort(), remaining)
         try {
           const res = await fetchImpl(GROQ_CHAT_URL, {
             method: "POST",
@@ -65,8 +76,9 @@ export function createGroqProvider(options: {
             body: JSON.stringify({
               model,
               messages,
-              temperature: 0.3,
+              temperature: options.temperature ?? 0.3,
               max_completion_tokens: options.maxTokens ?? 700,
+              ...(options.jsonMode ? { response_format: { type: "json_object" } } : {}),
               ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
             }),
             signal: controller.signal,
