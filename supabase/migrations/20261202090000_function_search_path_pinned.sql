@@ -1,4 +1,4 @@
--- 20261201170000_function_search_path_pinned
+-- 20261202090000_function_search_path_pinned
 --
 -- Security: pin search_path on the functions that decide access or mint
 -- identifiers (Supabase advisor 0011, function_search_path_mutable).
