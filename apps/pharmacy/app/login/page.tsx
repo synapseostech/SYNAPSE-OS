@@ -173,7 +173,7 @@ export default function LoginPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     disabled={isLoading}
-                    className="synapse-input pr-10"
+                    className="synapse-input pr-11"
                   />
                   <button
                     type="button"
@@ -181,7 +181,7 @@ export default function LoginPage() {
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     title={showPassword ? "Hide password" : "Show password"}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                    className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
                   >
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
@@ -203,7 +203,7 @@ export default function LoginPage() {
               </button>
 
               <div className="text-center pt-1">
-                <Link href="/forgot-password" className="text-xs text-zinc-600 hover:text-zinc-300">
+                <Link href="/forgot-password" className="inline-flex min-h-11 items-center px-2 text-xs text-zinc-400 hover:text-zinc-200">
                   Forgot password?
                 </Link>
               </div>

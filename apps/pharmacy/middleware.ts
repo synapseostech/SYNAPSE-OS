@@ -7,6 +7,7 @@ import {
 import { SESSION_COOKIE } from '@synapse/config/constants'
 import { decideMutationOrigin, hasAuthCookie } from '@synapse/auth/mutation-origin'
 import { evaluateEntitlement } from '@synapse/auth/billing/entitlement'
+import { isManagedHost } from './lib/managed-host'
 
 type PharmacyProfile = {
   id: string
@@ -101,17 +102,39 @@ type SynapseSession = {
   tenantId: string
 }
 
-async function getSynapseSession(request: NextRequest): Promise<SynapseSession | null> {
+type SessionClaims = SynapseSession & {
+  /** Resolves true only when the token is in synapse_sessions, unrevoked and unexpired. */
+  stored: Promise<boolean>
+}
+
+/**
+ * Verifies the session cookie's signature locally and starts the
+ * synapse_sessions lookup without waiting for it. Callers start the reads
+ * that need only the signed user and tenant ids alongside that lookup, and
+ * use them only once `stored` is true: one round trip to the database
+ * instead of three in a row on every portal navigation.
+ */
+async function readSessionClaims(request: NextRequest): Promise<SessionClaims | null> {
   const token = request.cookies.get(SESSION_COOKIE)?.value
   if (!token) return null
   try {
     const payload = await verifyToken(token)
-    const stored = await isSessionStored(token, payload.sub)
-    if (!stored) return null
-    return { userId: payload.sub, tenantId: (payload.tenant_id ?? '').trim() }
+    return {
+      userId: payload.sub,
+      tenantId: (payload.tenant_id ?? '').trim(),
+      stored: isSessionStored(token, payload.sub),
+    }
   } catch {
     return null
   }
+}
+
+function profileFor(userId: string): Promise<PharmacyProfile | null> {
+  return restGet<PharmacyProfile>(
+    'profiles',
+    { id: `eq.${userId}` },
+    'id,is_admin,tenant_id,role,must_change_password,onboarding_complete',
+  )
 }
 
 async function restGet<T>(table: string, filters: Record<string, string>, select: string): Promise<T | null> {
@@ -266,6 +289,24 @@ async function pharmMfaSatisfied(request: NextRequest, userId: string): Promise<
   return verifyPharmMfaSatisfiedToken(token, userId)
 }
 
+type AccessPrefetch = {
+  tenant: Promise<TenantRow | null>
+  settings: Promise<PharmacyUserSettings | null>
+}
+
+function prefetchAccessReads(userId: string, tenantId: string): AccessPrefetch {
+  return {
+    tenant: tenantId
+      ? restGet<TenantRow>('tenants', { id: `eq.${tenantId}` }, 'is_active,facility_type,onboarding_completed')
+      : Promise.resolve(null),
+    settings: restGet<PharmacyUserSettings>(
+      'pharmacy_user_settings',
+      { profile_id: `eq.${userId}` },
+      'pharmacy_role,two_factor_enabled',
+    ),
+  }
+}
+
 async function runPharmacyAccessChecks(params: {
   request: NextRequest
   profile: PharmacyProfile
@@ -273,8 +314,10 @@ async function runPharmacyAccessChecks(params: {
   pathname: string
   isPublicPath: boolean
   isMfaPage: boolean
+  /** Reads started alongside the session lookup; see readSessionClaims. */
+  prefetched: AccessPrefetch
 }): Promise<NextResponse | null> {
-  const { request, profile, tenantId, pathname, isPublicPath, isMfaPage } = params
+  const { request, profile, tenantId, pathname, isPublicPath, isMfaPage, prefetched } = params
 
   if (!tenantId && !profile.is_admin && !isPlatformAdmin(profile.role)) {
     return NextResponse.redirect(new URL('/login?error=no_pharmacy_access', request.url))
@@ -284,17 +327,11 @@ async function runPharmacyAccessChecks(params: {
   // only control-plane roles skip the pharmacy-tenant check. The tenant and the
   // user's own settings do not depend on each other, so they are read together:
   // this is the hot path of every portal navigation.
-  const tenantCheck = tenantId && !isPlatformAdmin(profile.role)
-    ? restGet<TenantRow>('tenants', { id: `eq.${tenantId}` }, 'is_active,facility_type')
-    : null
+  const tenantCheck = tenantId && !isPlatformAdmin(profile.role) ? prefetched.tenant : null
 
   const [tenant, userSettings] = await Promise.all([
     tenantCheck ?? Promise.resolve(null),
-    restGet<PharmacyUserSettings>(
-      'pharmacy_user_settings',
-      { profile_id: `eq.${profile.id}` },
-      'pharmacy_role,two_factor_enabled'
-    ),
+    prefetched.settings,
   ])
 
   if (tenantCheck && (!tenant || tenant.is_active === false || tenant.facility_type !== 'pharmacy')) {
@@ -329,11 +366,7 @@ async function runPharmacyAccessChecks(params: {
   // profiles.onboarding_complete=true before first login. Do not force the
   // optional license/store wizard when provisioning already finished.
   if (!isPublicPath && tenantId && !profile.onboarding_complete) {
-    const tenantOnboarding = await restGet<TenantRow>(
-      'tenants',
-      { id: `eq.${tenantId}` },
-      'is_active,facility_type,onboarding_completed',
-    )
+    const tenantOnboarding = await prefetched.tenant
     if (!tenantOnboarding?.onboarding_completed) {
       const onboarding = await restGet<OnboardingRow>(
         'pharmacy_onboarding',
@@ -399,21 +432,18 @@ export async function middleware(request: NextRequest) {
   if (pathname.startsWith('/api/')) {
     // Feature 1: the admin module is fully gated behind an active subscription.
     // Billing/auth/public/customer APIs stay reachable so a locked tenant can pay.
-    if (pathname.startsWith('/api/admin/')) {
-      const session = await getSynapseSession(request)
-      if (session) {
-        const profile = await restGet<PharmacyProfile>(
-          'profiles',
-          { id: `eq.${session.userId}` },
-          'id,is_admin,tenant_id,role',
-        )
+    if (pathname.startsWith('/api/admin/') && isSubscriptionWriteBlocked(pathname, request.method)) {
+      const claims = await readSessionClaims(request)
+      if (claims) {
+        const [stored, profile, ent] = await Promise.all([
+          claims.stored,
+          profileFor(claims.userId),
+          claims.tenantId ? getTenantEntitlement(claims.tenantId) : Promise.resolve(null),
+        ])
         // Only true platform/superadmins bypass; tenant-scoped users (incl. the
         // pharmacy's own owner-admin) are gated when the subscription is unpaid.
-        if (profile && session.tenantId && !isPlatformAdmin(profile.role)) {
-          const ent = await getTenantEntitlement(session.tenantId)
-          if (!ent.entitled && isSubscriptionWriteBlocked(pathname, request.method)) {
-            return subscriptionRequired402(ent.status, ent.reason)
-          }
+        if (stored && profile && ent && !isPlatformAdmin(profile.role) && !ent.entitled) {
+          return subscriptionRequired402(ent.status, ent.reason)
         }
       }
       // No valid session → let the route handler return its own 401.
@@ -421,9 +451,7 @@ export async function middleware(request: NextRequest) {
     return passThrough()
   }
 
-  const session = await getSynapseSession(request)
-  const synapseValid = session !== null
-  const isAuthenticated = synapseValid
+  const claims = await readSessionClaims(request)
 
   const isMarketingPage = pathname === '/' || pathname.startsWith('/register')
   const isAuthPage = pathname.startsWith('/login') || pathname.startsWith('/auth')
@@ -449,19 +477,29 @@ export async function middleware(request: NextRequest) {
     isForgotPasswordPage ||
     isResetPasswordPage
 
-  if (!isAuthenticated && !isPublicPath) {
+  if (!claims && !isPublicPath) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 
-  if (synapseValid && session) {
-    const profile = await restGet<PharmacyProfile>(
-      'profiles',
-      { id: `eq.${session.userId}` },
-      'id,is_admin,tenant_id,role,must_change_password,onboarding_complete'
-    )
+  if (claims) {
+    // Everything below needs only the signed user and tenant ids, so it is read
+    // while synapse_sessions is checked, and used only if that check passes.
+    const isPortalPath = pathname.startsWith('/portal')
+    const isBillingPage = pathname.startsWith('/portal/billing')
+    const prefetched = prefetchAccessReads(claims.userId, claims.tenantId)
+    const entitlementRead =
+      isPortalPath && !isBillingPage && claims.tenantId
+        ? getTenantEntitlement(claims.tenantId).catch(() => ({ entitled: true, status: null, reason: 'unavailable' }))
+        : null
+    const [stored, profile] = await Promise.all([claims.stored, profileFor(claims.userId)])
+    const session: SynapseSession | null = stored ? { userId: claims.userId, tenantId: claims.tenantId } : null
 
-    if (profile) {
-      if (isAuthenticated && isAuthPage && !isMfaPage) {
+    if (!session && !isPublicPath) {
+      return NextResponse.redirect(new URL('/login', request.url))
+    }
+
+    if (session && profile) {
+      if (isAuthPage && !isMfaPage) {
         if (profile.must_change_password) {
           return NextResponse.redirect(new URL('/change-password', request.url))
         }
@@ -472,16 +510,7 @@ export async function middleware(request: NextRequest) {
       // Elective commercial writes (POS, refunds, purchasing, user admin) stay locked.
       // The entitlement read does not depend on the access checks, so it runs
       // alongside them instead of after: one round trip saved per portal request.
-      const isPortalPath = pathname.startsWith('/portal')
-      const isBillingPage = pathname.startsWith('/portal/billing')
-      const entitlement =
-        isPortalPath && !isBillingPage && session.tenantId && !isPlatformAdmin(profile.role)
-          ? getTenantEntitlement(session.tenantId).catch(() => ({
-              entitled: true,
-              status: null,
-              reason: 'unavailable',
-            }))
-          : null
+      const entitlement = entitlementRead && !isPlatformAdmin(profile.role) ? entitlementRead : null
 
       const redirect = await runPharmacyAccessChecks({
         request,
@@ -490,6 +519,7 @@ export async function middleware(request: NextRequest) {
         pathname,
         isPublicPath,
         isMfaPage,
+        prefetched,
       })
       if (redirect) return redirect
 
@@ -503,6 +533,12 @@ export async function middleware(request: NextRequest) {
         }
       }
     }
+  }
+
+  // A pharmacy's own domain shows its sign-in portal at "/", not Synapse's
+  // landing page, which is static and the same for every visitor.
+  if (pathname === '/' && !isManagedHost(host)) {
+    return NextResponse.rewrite(new URL('/domain-portal', request.url), { request: { headers: requestHeaders } })
   }
 
   return passThrough()

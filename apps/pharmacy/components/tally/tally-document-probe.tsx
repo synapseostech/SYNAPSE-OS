@@ -158,7 +158,7 @@ export function TallyDocumentProbe({ enabled = true }: { enabled?: boolean }) {
               </p>
             )}
 
-            <div className="rounded-md border">
+            <div className="rounded-md border overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                   <tr>

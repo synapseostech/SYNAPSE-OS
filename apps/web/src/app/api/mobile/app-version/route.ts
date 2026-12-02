@@ -16,7 +16,8 @@ export async function GET() {
   const release = await resolveAppRelease(appReleaseReader)
   return NextResponse.json(
     release ?? { latestVersion: null, minimumVersion: null, apkUrl: null, notes: null, versionCode: null, publishedAt: null },
-    // Short enough that a new release reaches devices within minutes.
-    { headers: { 'Cache-Control': 'public, max-age=300' } },
+    // Short enough that a new release reaches devices within minutes. s-maxage
+    // lets Vercel's CDN answer it too: every installed copy asks on launch.
+    { headers: { 'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=600' } },
   )
 }
