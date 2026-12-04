@@ -14,6 +14,7 @@ import {
   isOpenRouterConfigured,
   resolveOpenRouterModels,
 } from "../../../../lib/ai/openrouter"
+import { completeGroqClinicalJson, isGroqConfigured } from "../../../../lib/ai/groq-clinical"
 import { checkRateLimit, rateLimiters } from "../../../../lib/rate-limit"
 
 export const runtime = "nodejs"
@@ -79,7 +80,23 @@ function parseLiveProposal(content: string) {
   }
 }
 
+function proposalMessages(task: IntelligenceTask, packet: PatientContextPacket) {
+  return [
+    {
+      role: "system" as const,
+      content: `You are SYNAPSE clinical decision support. Task=${task}. Return ONLY JSON {"conditionName":string,"cantMiss":boolean,"confidence":number,"aiReasoning":string}. Advisory only. Do not invent ICD-11 codes. Do not claim a diagnosis, verify a lab, dispense, or sign.`,
+    },
+    { role: "user" as const, content: contextSummary(packet) },
+  ]
+}
+
 async function liveProposal(task: IntelligenceTask, packet: PatientContextPacket) {
+  // Groq first (fast, free plan), then OpenRouter, then the synthetic fallback.
+  if (isGroqConfigured()) {
+    const groq = await completeGroqClinicalJson({ messages: proposalMessages(task, packet), timeoutMs: 8_000, maxTokens: 800 })
+    const proposal = groq.ok ? parseLiveProposal(groq.content) : null
+    if (groq.ok && proposal) return { proposal, provider: "groq" as const, model: groq.model }
+  }
   const key = process.env.OPENROUTER_API_KEY?.trim()
   if (!isOpenRouterConfigured() || !key) return null
   const result = await completeOpenRouterChat({
@@ -89,13 +106,7 @@ async function liveProposal(task: IntelligenceTask, packet: PatientContextPacket
     timeoutMs: 8_000,
     title: "Synapse Demo Intelligence",
     referer: "https://demo.synapseos.tech",
-    messages: [
-      {
-        role: "system",
-        content: `You are SYNAPSE clinical decision support. Task=${task}. Return ONLY JSON {"conditionName":string,"cantMiss":boolean,"confidence":number,"aiReasoning":string}. Advisory only. Do not invent ICD-11 codes. Do not claim a diagnosis, verify a lab, dispense, or sign.`,
-      },
-      { role: "user", content: contextSummary(packet) },
-    ],
+    messages: proposalMessages(task, packet),
   })
   if (!result.ok) return null
   const proposal = parseLiveProposal(result.content)

@@ -18,7 +18,7 @@
  *     injected, so the runtime is testable without a network or a database.
  */
 
-export type ConnectorKind = 'tally' | 'dhis2' | 'fhir' | 'hl7v2' | 'openmrs' | 'ugandaemr' | 'rest' | 'other'
+export type ConnectorKind = 'tally' | 'dhis2' | 'fhir' | 'hl7v2' | 'openmrs' | 'ugandaemr' | 'rest' | 'other' | 'nira' | 'cphl' | 'insurer' | 'efris'
 
 export type ConnectorCapability = 'pull' | 'push' | 'health'
 

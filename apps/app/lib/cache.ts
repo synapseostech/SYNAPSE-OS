@@ -159,3 +159,22 @@ export function useCachedRequest<T>(
 
   return { data, loading, stale, refresh }
 }
+
+// ─── Last-good copies for screens that paint before the network answers ──────
+
+/**
+ * The last copy of `path` this user loaded, however old. Screens paint it
+ * straight away and replace it when the network answers, so a tab opens with
+ * its list instead of a spinner on a slow connection. Scoped per user and
+ * wiped on sign-out with the rest of the cache.
+ */
+export async function readLastGood<T>(userId: string | null | undefined, path: string): Promise<T | null> {
+  if (!userId) return null
+  const cached = await getCachedWithTtl<T>(scopedKey(userId, path), 0)
+  return cached?.data ?? null
+}
+
+export async function writeLastGood<T>(userId: string | null | undefined, path: string, data: T): Promise<void> {
+  if (!userId) return
+  await setCached(scopedKey(userId, path), data, 0, userId)
+}

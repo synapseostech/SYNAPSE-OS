@@ -23,23 +23,14 @@ import {
   Undo2
 } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
-  AreaChart,
-  Area
-} from "recharts"
+import nextDynamic from "next/dynamic"
+
+// Charts load after the figures: recharts is this page's heaviest dependency.
+const chartFallback = () => <div className="h-full w-full animate-pulse rounded-md bg-muted/40" />
+const SalesTrendChart = nextDynamic(() => import("@/components/reports/report-charts").then((m) => m.SalesTrendChart), { ssr: false, loading: chartFallback })
+const CategoryPieChart = nextDynamic(() => import("@/components/reports/report-charts").then((m) => m.CategoryPieChart), { ssr: false, loading: chartFallback })
+const PaymentMethodBarChart = nextDynamic(() => import("@/components/reports/report-charts").then((m) => m.PaymentMethodBarChart), { ssr: false, loading: chartFallback })
+const ProfitCostBarChart = nextDynamic(() => import("@/components/reports/report-charts").then((m) => m.ProfitCostBarChart), { ssr: false, loading: chartFallback })
 
 export const dynamic = 'force-dynamic'
 
@@ -366,7 +357,6 @@ export default function ReportsPage() {
     a.click()
   }
 
-  const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8', '#82ca9d', '#ffc658', '#ef4444', '#3b82f6', '#10b981']
 
   return (
     <div className="space-y-6">
@@ -584,27 +574,7 @@ export default function ReportsPage() {
             </CardHeader>
             <CardContent>
               <div className="h-[300px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={(report as SalesReport).salesByDay ?? []}>
-                    <defs>
-                      <linearGradient id="colorTotal" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.1}/>
-                        <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis
-                      dataKey="date"
-                      tickFormatter={(value) => new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                    />
-                    <YAxis tickFormatter={(value) => `UGX ${value/1000}k`} />
-                    <Tooltip
-                      formatter={(value: number) => [formatCurrency(value), "Sales"]}
-                      labelFormatter={(label) => new Date(label).toLocaleDateString()}
-                    />
-                    <Area type="monotone" dataKey="total" stroke="#3b82f6" fillOpacity={1} fill="url(#colorTotal)" />
-                  </AreaChart>
-                </ResponsiveContainer>
+                <SalesTrendChart data={(report as SalesReport).salesByDay ?? []} />
               </div>
             </CardContent>
           </Card>
@@ -620,25 +590,7 @@ export default function ReportsPage() {
               </CardHeader>
               <CardContent>
                 <div className="h-[300px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={(report as SalesReport).salesByCategory ?? []}
-                        dataKey="total"
-                        nameKey="category"
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={80}
-                        label={({ category, percent }) => `${category} ${(percent * 100).toFixed(0)}%`}
-                      >
-                        {((report as SalesReport).salesByCategory ?? []).map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(value: number) => formatCurrency(value)} />
-                      <Legend />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  <CategoryPieChart data={((report as SalesReport).salesByCategory ?? []) as unknown as Array<Record<string, unknown>>} dataKey="total" />
                 </div>
               </CardContent>
             </Card>
@@ -653,19 +605,7 @@ export default function ReportsPage() {
               </CardHeader>
               <CardContent>
                 <div className="h-[300px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={(report as SalesReport).salesByPaymentMethod ?? []}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                      <XAxis dataKey="paymentMethod" />
-                      <YAxis tickFormatter={(value) => `UGX ${value/1000}k`} />
-                      <Tooltip formatter={(value: number) => formatCurrency(value)} />
-                      <Bar dataKey="_sum.netAmount" name="Total Sales" fill="#10b981">
-                        {((report as SalesReport).salesByPaymentMethod ?? []).map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <PaymentMethodBarChart data={((report as SalesReport).salesByPaymentMethod ?? []) as unknown as Array<Record<string, unknown>>} />
                 </div>
               </CardContent>
             </Card>
@@ -985,28 +925,14 @@ export default function ReportsPage() {
               </CardHeader>
               <CardContent>
                 <div className="h-[300px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={((report as InventoryReport).productsByCategory ?? []).map((cat) => ({
-                          ...cat,
-                          quantity: cat._sum?.quantity ?? (cat as { total_quantity?: number; quantity?: number }).total_quantity ?? (cat as { quantity?: number }).quantity ?? 0,
-                        }))}
-                        dataKey="quantity"
-                        nameKey="category"
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={80}
-                        label={({ category, percent }) => `${category} ${(percent * 100).toFixed(0)}%`}
-                      >
-                        {((report as InventoryReport).productsByCategory ?? []).map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip />
-                      <Legend />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  <CategoryPieChart
+                    currency={false}
+                    dataKey="quantity"
+                    data={((report as InventoryReport).productsByCategory ?? []).map((cat) => ({
+                      ...cat,
+                      quantity: cat._sum?.quantity ?? (cat as { total_quantity?: number; quantity?: number }).total_quantity ?? (cat as { quantity?: number }).quantity ?? 0,
+                    }))}
+                  />
                 </div>
               </CardContent>
             </Card>
@@ -1105,25 +1031,7 @@ export default function ReportsPage() {
               </CardHeader>
               <CardContent>
                 <div className="h-[300px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={(report as ProfitReport).profitByCategory ?? []}
-                        dataKey="profit"
-                        nameKey="category"
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={80}
-                        label={({ category, percent }) => `${category} ${(percent * 100).toFixed(0)}%`}
-                      >
-                        {((report as ProfitReport).profitByCategory ?? []).map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(value: number) => formatCurrency(value)} />
-                      <Legend />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  <CategoryPieChart data={((report as ProfitReport).profitByCategory ?? []) as unknown as Array<Record<string, unknown>>} dataKey="profit" />
                 </div>
               </CardContent>
             </Card>
@@ -1138,17 +1046,7 @@ export default function ReportsPage() {
               </CardHeader>
               <CardContent>
                 <div className="h-[300px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={(report as ProfitReport).profitByCategory ?? []}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                      <XAxis dataKey="category" />
-                      <YAxis tickFormatter={(value) => `UGX ${value/1000}k`} />
-                      <Tooltip formatter={(value: number) => formatCurrency(value)} />
-                      <Legend />
-                      <Bar dataKey="cost" name="Total Cost" fill="#ef4444" stackId="a" />
-                      <Bar dataKey="profit" name="Gross Profit" fill="#10b981" stackId="a" />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <ProfitCostBarChart data={((report as ProfitReport).profitByCategory ?? []) as unknown as Array<Record<string, unknown>>} />
                 </div>
               </CardContent>
             </Card>

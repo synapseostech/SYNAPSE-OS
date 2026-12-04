@@ -273,6 +273,18 @@ export default function POSPage() {
         console.error('Failed to parse saved cart:', e)
       }
     }
+    // Paint the till from the last catalogue this device saw, then refresh it:
+    // the cashier can search and sell while the network round trip finishes.
+    void Promise.all([getMetadata('products'), getMetadata('settings')]).then(([cachedProducts, cachedSettings]) => {
+      if (Array.isArray(cachedProducts) && cachedProducts.length > 0 && productsRef.current.length === 0) {
+        productsRef.current = cachedProducts as Product[]
+        setProducts((current) => (current.length === 0 ? (cachedProducts as Product[]) : current))
+        setProductsLoaded(true)
+      }
+      if (cachedSettings && typeof cachedSettings === 'object') {
+        setSettings((current) => current ?? (cachedSettings as Settings))
+      }
+    }).catch(() => {})
     fetchProducts()
     fetchSettings()
     fetchStaffMembers()

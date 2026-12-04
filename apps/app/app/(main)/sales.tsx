@@ -14,6 +14,7 @@ import { EmptyState, ErrorState } from '@/components/ui/EmptyState'
 import { LoadingBlock } from '@/components/ui/LoadingBlock'
 import { useAuth } from '@/lib/auth'
 import { apiRequest } from '@/lib/api'
+import { readLastGood, writeLastGood } from '@/lib/cache'
 import { radii, spacing, tabBarHeight, typography, makeStyles, useTheme } from '@/lib/theme'
 
 interface SaleRow {
@@ -26,10 +27,12 @@ interface SaleRow {
   cashierName: string | null
 }
 
+const SALES_PATH = '/api/mobile/pharmacy/sales'
+
 export default function SalesScreen() {
   const styles = useStyles()
   const { colors } = useTheme()
-  const { token } = useAuth()
+  const { token, user } = useAuth()
   const router = useRouter()
   const [sales, setSales] = useState<SaleRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -42,18 +45,26 @@ export default function SalesScreen() {
       setLoading(false)
       return
     }
+    // Paint the last list this phone saw while the fresh one downloads.
+    const lastGood = await readLastGood<{ sales: SaleRow[] }>(user?.id, SALES_PATH)
+    if (lastGood) {
+      setSales((current) => (current.length === 0 ? lastGood.sales : current))
+      setLoading(false)
+    }
     try {
-      const data = await apiRequest<{ sales: SaleRow[] }>('/api/mobile/pharmacy/sales', { token })
+      const data = await apiRequest<{ sales: SaleRow[] }>(SALES_PATH, { token })
       setSales(data.sales)
       setError(null)
+      void writeLastGood(user?.id, SALES_PATH, data)
     } catch (err) {
-      setSales([])
+      // Keep the last good list on screen; say it could not be refreshed.
+      if (!lastGood) setSales([])
       setError(err instanceof Error ? err.message : 'Could not load sales')
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [token])
+  }, [token, user?.id])
 
   useEffect(() => {
     load()

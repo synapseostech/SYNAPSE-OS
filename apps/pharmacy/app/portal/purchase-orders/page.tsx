@@ -590,7 +590,7 @@ function OrderDetailDialog({
           {/* Order Items */}
           <div>
             <h3 className="font-semibold mb-3">Order Items</h3>
-            <div className="border rounded-lg overflow-hidden">
+            <div className="border rounded-lg overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-muted/20">
                   <tr>

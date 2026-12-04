@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
 import { parseClinicalDemoResponse } from "../../../../lib/ai/clinical-json";
+import { completeGroqClinicalJson, isGroqConfigured, publicGroqError } from "../../../../lib/ai/groq-clinical";
 import {
   completeOpenRouterChat,
   isOpenRouterConfigured,
@@ -95,6 +96,27 @@ const SYSTEM_PROMPT =
 const PROVIDER_TIMEOUT_MS = 12_000;
 // Total request budget: leave margin for Vercel overhead
 const TOTAL_REQUEST_BUDGET_MS = 25_000;
+
+async function tryGroq(prompt: string, timeoutMs: number): Promise<ProviderResult | ProviderFailure | null> {
+  if (!isGroqConfigured()) return null;
+  const result = await completeGroqClinicalJson({
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: prompt },
+    ],
+    timeoutMs,
+  });
+  if (!result.ok) {
+    console.warn("[demo/differential] Groq failed", result.failure, result.status);
+    return { provider: "groq", reason: publicGroqError(result.failure) };
+  }
+  try {
+    return { data: parseClinicalDemoResponse(result.content), provider: "groq", model: result.model };
+  } catch (error) {
+    console.warn("[demo/differential] Groq JSON parse failed", error instanceof Error ? error.message : error);
+    return { provider: "groq", reason: "invalid JSON from Groq" };
+  }
+}
 
 async function tryOpenRouter(prompt: string, timeoutMs: number): Promise<ProviderResult | ProviderFailure | null> {
   const key = process.env.OPENROUTER_API_KEY?.trim();
@@ -256,10 +278,13 @@ function isResult(value: ProviderResult | ProviderFailure | null): value is Prov
   return Boolean(value && "data" in value);
 }
 
-// Provider priority: OpenRouter (primary) -> one fallback only
+// Provider priority: Groq (fast, free) -> OpenRouter -> NVIDIA/Gemini/DeepSeek; two attempts at most
 function getProviderChain(): Array<(prompt: string, timeoutMs: number) => Promise<ProviderResult | ProviderFailure | null>> {
   const chain: Array<(prompt: string, timeoutMs: number) => Promise<ProviderResult | ProviderFailure | null>> = [];
-  
+
+  if (isGroqConfigured()) {
+    chain.push(tryGroq);
+  }
   if (isOpenRouterConfigured()) {
     chain.push(tryOpenRouter);
   }
@@ -320,13 +345,14 @@ export async function POST(req: NextRequest) {
   );
 
   const configured = {
+    groq: isGroqConfigured(),
     openrouter: isOpenRouterConfigured(),
     gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
     deepseek: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
     nvidia: Boolean(process.env.NVIDIA_API_KEY?.trim()),
   };
 
-  if (!configured.openrouter && !configured.gemini && !configured.deepseek) {
+  if (!configured.groq && !configured.openrouter && !configured.gemini && !configured.deepseek && !configured.nvidia) {
     return NextResponse.json(
       { error: "Clinical demo is not configured. Set an AI provider key on the server." },
       { status: 503 }
