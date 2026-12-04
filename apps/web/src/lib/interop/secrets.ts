@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 
 /**
  * Secrets for external systems (insurer tokens, NIRA client secrets, DHIS2
@@ -53,8 +53,8 @@ export function safeEqualHex(a: string, b: string): boolean {
 /** New partner credentials: a public client id and a 256-bit secret shown once. */
 export function generateClientCredentials(): { clientId: string; secret: string; secretHash: string; hint: string } {
   const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789'
-  const bytes = randomBytes(24)
-  const clientId = `syn_${[...bytes].map((b) => alphabet[b % alphabet.length]).join('')}`
+  // randomInt is rejection-sampled, so every character is equally likely.
+  const clientId = `syn_${Array.from({ length: 24 }, () => alphabet[randomInt(alphabet.length)]).join('')}`
   const secret = randomBytes(32).toString('base64url')
   return { clientId, secret, secretHash: sha256Hex(secret), hint: secret.slice(-4) }
 }
