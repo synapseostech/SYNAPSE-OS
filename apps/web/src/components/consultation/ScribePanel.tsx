@@ -26,7 +26,10 @@ const LABELS: Record<ScribeFieldKey, string> = {
   plan: 'Plan',
 }
 
-const MAX_SECONDS = 20 * 60
+// Vercel refuses request bodies over 4.5 MB. At 32 kbps, 15 minutes is about
+// 3.6 MB, which leaves room for browsers that overshoot the bitrate.
+const MAX_SECONDS = 15 * 60
+const MAX_UPLOAD_BYTES = 4_300_000
 
 type Draft = Partial<Record<ScribeFieldKey, string>>
 type Result = { sessionId: string | null; transcript: string; draft: Draft; model: string }
@@ -91,6 +94,10 @@ export function ScribePanel({
   }
 
   const send = async (audio: Blob) => {
+    if (audio.size > MAX_UPLOAD_BYTES) {
+      setError('The recording is too large to upload. Record shorter parts, or paste a transcript.')
+      return
+    }
     setBusy(true)
     setError(null)
     const form = new FormData()
@@ -111,7 +118,7 @@ export function ScribePanel({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       const mimeType = pickMimeType()
-      const rec = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 32_000 } : undefined)
+      const rec = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 32_000 } : { audioBitsPerSecond: 32_000 })
       chunks.current = []
       rec.ondataavailable = (e) => {
         if (e.data.size > 0) chunks.current.push(e.data)

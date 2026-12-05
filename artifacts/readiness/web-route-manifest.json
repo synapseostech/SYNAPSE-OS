@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-02T16:22:06.035Z",
+  "generated_at": "2026-12-05T19:50:31.350Z",
   "routes": [
     {
       "route": "/",
@@ -614,6 +614,11 @@
     {
       "route": "/hospital/admin/wards",
       "source_file": "apps/web/src/app/hospital/admin/wards/page.tsx",
+      "classification": "ACTIVE"
+    },
+    {
+      "route": "/hospital/tb-screening",
+      "source_file": "apps/web/src/app/hospital/tb-screening/page.tsx",
       "classification": "ACTIVE"
     },
     {

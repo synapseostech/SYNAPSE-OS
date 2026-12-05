@@ -74,7 +74,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: 'Confirm the patient agreed to the consultation being recorded.' }, { status: 400 })
     }
     if (!(audio instanceof Blob) || audio.size === 0) return NextResponse.json({ error: 'No recording received.' }, { status: 400 })
-    if (audio.size > MAX_AUDIO_BYTES) return NextResponse.json({ error: 'Recording is too long. Keep it under about 20 minutes.' }, { status: 413 })
+    if (audio.size > MAX_AUDIO_BYTES) return NextResponse.json({ error: 'Recording is too long. Keep it under about 15 minutes.' }, { status: 413 })
     const lang = String(form.get('language') ?? '').trim().toLowerCase()
     const heard = await transcribeAudio({
       audio,
