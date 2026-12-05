@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai'
+import { configuredProviders, parseJsonReply, runAi } from '@/lib/ai/gateway'
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser } from '@/lib/auth/getCurrentUser'
 import { checkRateLimit, rateLimiters } from '@/lib/rate-limit'
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
 
   // Deterministic hits alone are enough for a clear “not clear to dispense” signal.
   if (hasAnyPack) {
-    const explanation = await explainPackHits(packHits)
+    const explanation = await explainPackHits(packHits, { tenantId: user.tenantId ?? null, userId: user.id })
     return NextResponse.json({
       available: true,
       status: 'interactions_found',
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     })
   }
 
-  if (!process.env.GEMINI_API_KEY) {
+  if (configuredProviders().length === 0) {
     return NextResponse.json({
       available: false,
       status: 'unavailable',
@@ -123,26 +123,21 @@ Rules:
 - Do not include a "safe" field`
 
   try {
-    const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
-    const result = await genAI.models.generateContent({
-      model: 'gemini-2.0-flash',
-      contents: prompt,
+    // Through the AI gateway: provider fallback and call log. Only drug names are sent.
+    const result = await runAi({
+      feature: 'drug_explain',
+      json: true,
+      context: { tenantId: user.tenantId ?? null, userId: user.id },
+      messages: [{ role: 'user', content: prompt }],
     })
-
-    const text = (result.text ?? '')
-      .replace(/```json\n?/g, '')
-      .replace(/```\n?/g, '')
-      .trim()
-
-    const parsed = JSON.parse(text) as {
-      interactions?: Interaction[]
-      summary?: string
-    }
+    if (!result.ok) throw new Error(`AI ${result.failure}`)
+    const parsed = parseJsonReply<{ interactions?: Interaction[]; summary?: string }>(result.content)
+    if (!parsed) throw new Error('AI returned invalid JSON')
 
     const advisory = (parsed.interactions ?? []).map((i) => ({
       ...i,
       source: 'Generative advisory (not a validated knowledge base)',
-      knowledgeVersion: 'gemini-advisory',
+      knowledgeVersion: `ai-advisory:${result.model}`,
     }))
 
     return NextResponse.json({

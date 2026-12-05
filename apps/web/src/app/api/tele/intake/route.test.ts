@@ -24,14 +24,13 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@google/genai", () => ({
-  GoogleGenAI: class {
-    models = {
-      generateContent: async () => {
-        h.state.aiCalls += 1;
-        return { text: h.state.aiText };
-      },
-    };
+// The route calls the model through the AI gateway; a provider counts as
+// configured while GEMINI_API_KEY is set in the test env.
+vi.mock("../../../../lib/ai/gateway", () => ({
+  configuredProviders: () => (process.env.GEMINI_API_KEY ? ["gemini"] : []),
+  runAi: async () => {
+    h.state.aiCalls += 1;
+    return { ok: true, content: h.state.aiText, provider: "gemini", model: "test", latencyMs: 1, attempts: [], identifiersRemoved: 0 };
   },
 }));
 

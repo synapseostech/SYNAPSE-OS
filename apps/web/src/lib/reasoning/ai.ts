@@ -2,14 +2,8 @@
 // AI integration for differential diagnosis proposals.
 // DECISION SUPPORT ONLY — outputs are suggestions that require clinician confirmation.
 
-import { GoogleGenAI } from '@google/genai'
+import { parseJsonReply, publicAiError, runAi, type AiCallContext } from '@/lib/ai/gateway'
 import type { AIProposalResponse, ReasoningEvidence } from './types'
-
-function getGenAI(): GoogleGenAI {
-  const key = process.env.GEMINI_API_KEY
-  if (!key) throw new Error('GEMINI_API_KEY is not configured')
-  return new GoogleGenAI({ apiKey: key })
-}
 
 function evidenceSummary(evidence: ReasoningEvidence[]): string {
   if (!evidence.length) return 'No additional findings recorded.'
@@ -30,6 +24,8 @@ export async function generateDifferential(params: {
     bp_diastolic?: number
     spo2?: number
   }
+  /** Who is asking, for the AI call log. */
+  context?: AiCallContext
 }): Promise<AIProposalResponse> {
   const vitalsText = params.vitals
     ? `Temp: ${params.vitals.temperature_c ?? '?'}°C | HR: ${params.vitals.heart_rate ?? '?'} | ` +
@@ -80,23 +76,17 @@ Rules:
 - Do NOT invent ICD-11 codes. Always set icd11Code and icd11Uri to null.
 - A separate terminology service will resolve codes after the clinician selects a term.`
 
-  const genAI = getGenAI()
-  const result = await genAI.models.generateContent({
-    model:    'gemini-2.0-flash',
-    contents: prompt,
+  // Through the AI gateway: provider fallback, de-identification, call log.
+  const result = await runAi({
+    feature: 'diagnose',
+    json: true,
+    context: params.context,
+    messages: [{ role: 'user', content: prompt }],
   })
+  if (!result.ok) throw new Error(publicAiError(result.failure))
 
-  const text = (result.text ?? '')
-    .replace(/```json\n?/g, '')
-    .replace(/```\n?/g, '')
-    .trim()
-
-  let parsed: AIProposalResponse
-  try {
-    parsed = JSON.parse(text) as AIProposalResponse
-  } catch {
-    throw new Error(`AI returned invalid JSON: ${text.slice(0, 200)}`)
-  }
+  const parsed = parseJsonReply<AIProposalResponse>(result.content)
+  if (!parsed) throw new Error('AI returned invalid JSON')
 
   // Validate + clamp
   parsed.hypotheses = (parsed.hypotheses ?? []).slice(0, 5).map(h => ({

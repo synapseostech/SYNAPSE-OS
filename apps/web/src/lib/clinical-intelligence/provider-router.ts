@@ -1,8 +1,4 @@
-import {
-  completeOpenRouterChat,
-  isOpenRouterConfigured,
-  resolveOpenRouterModels,
-} from "../ai/openrouter"
+import { configuredProviders, runAi, type AiCallContext } from "../ai/gateway"
 import type { ClinicalProviderId } from "./schemas"
 
 export type ProviderFailureKind =
@@ -30,13 +26,6 @@ export type ProviderChatResult =
       message: string
       attempts: ProviderAttempt[]
     }
-
-const NVIDIA_OPENROUTER_MODELS = [
-  "nvidia/llama-3.1-nemotron-70b-instruct",
-  "nvidia/llama-3.3-nemotron-super-49b-v1",
-]
-
-type DeepSeekCompletion = { choices?: Array<{ message?: { content?: string } }>; model?: string }
 
 export const CLINICAL_PROVIDER_TIMEOUT_MS = 20_000
 
@@ -78,6 +67,8 @@ export async function routeClinicalProvider(input: {
   fetchImpl?: typeof fetch
   env?: NodeJS.ProcessEnv
   timeoutMs?: number
+  /** Who is asking, for the AI call log. */
+  context?: AiCallContext
 }): Promise<ProviderChatResult> {
   const env = input.env ?? process.env
   const timeoutMs = input.timeoutMs ?? CLINICAL_PROVIDER_TIMEOUT_MS
@@ -93,98 +84,51 @@ export async function routeClinicalProvider(input: {
     return { ok: true, provider: "mock", model: "mock-clinical-v1", content: MOCK_CLINICAL_CONTENT, attempts }
   }
 
-  let lastFailure: { provider: ClinicalProviderId; failure: ProviderFailureKind; message: string } | null = null
-
-  if (isOpenRouterConfigured(env)) {
-    const preferNvidia = (env.CLINICAL_AI_PROVIDER ?? "").toLowerCase() === "nvidia"
-    const providerId: ClinicalProviderId = preferNvidia ? "nvidia" : "openrouter"
-    const models = preferNvidia
-      ? [...NVIDIA_OPENROUTER_MODELS, ...resolveOpenRouterModels(env)]
-      : resolveOpenRouterModels(env)
-    const apiKey = env.OPENROUTER_API_KEY?.trim()
-    if (apiKey) {
-      const result = await completeOpenRouterChat({
-        apiKey,
-        messages: [
-          { role: "system", content: input.system },
-          { role: "user", content: input.user },
-        ],
-        models,
-        temperature: 0.2,
-        jsonMode: true,
-        timeoutMs,
-        fetchImpl: input.fetchImpl,
-        title: "Synapse Clinical Intelligence Wave 1",
-      })
-      if (result.ok) {
-        attempts.push({ provider: providerId, ok: true })
-        return { ok: true, provider: providerId, model: result.model, content: result.content, attempts }
-      }
-      const failure = classifyProviderStatus(result.status)
-      attempts.push({ provider: providerId, ok: false, failure, status: result.status })
-      lastFailure = { provider: providerId, failure, message: `${providerId} ${failure}` }
+  // Live calls go through the AI gateway: provider order (Groq, OpenRouter,
+  // Gemini, DeepSeek, NVIDIA; CLINICAL_AI_PROVIDER=nvidia puts NVIDIA first),
+  // de-identification, one time budget and the ai_call_logs row.
+  const preferNvidia = (env.CLINICAL_AI_PROVIDER ?? "").toLowerCase() === "nvidia"
+  const gatewayEnv: NodeJS.Dict<string> =
+    preferNvidia && !env.AI_PROVIDER_ORDER_CLINICAL_ADVISE
+      ? { ...env, AI_PROVIDER_ORDER_CLINICAL_ADVISE: "nvidia,groq,openrouter,gemini,deepseek" }
+      : env
+  if (configuredProviders(gatewayEnv).length === 0) {
+    return {
+      ok: false,
+      provider: "openrouter",
+      failure: "not_configured",
+      message: "No clinical AI provider configured (GROQ_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY or DEEPSEEK_API_KEY)",
+      attempts,
     }
   }
 
-  const deepseekKey = env.DEEPSEEK_API_KEY?.trim()
-  if (deepseekKey) {
-    const fetchImpl = input.fetchImpl ?? fetch
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-    try {
-      const res = await fetchImpl("https://api.deepseek.com/chat/completions", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${deepseekKey}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "deepseek-chat",
-          temperature: 0.2,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: input.system },
-            { role: "user", content: input.user },
-          ],
-        }),
-        signal: controller.signal,
-      })
-      if (!res.ok) {
-        const failure = classifyProviderStatus(res.status)
-        attempts.push({ provider: "deepseek", ok: false, failure, status: res.status })
-        lastFailure = { provider: "deepseek", failure, message: `deepseek ${failure}` }
-      } else {
-        let json: DeepSeekCompletion | null = null
-        try {
-          json = (await res.json()) as DeepSeekCompletion
-        } catch {
-          json = null
-        }
-        const content = json?.choices?.[0]?.message?.content?.trim()
-        if (!content) {
-          attempts.push({ provider: "deepseek", ok: false, failure: "invalid_response", status: res.status })
-          lastFailure = { provider: "deepseek", failure: "invalid_response", message: "deepseek invalid_response" }
-        } else {
-          attempts.push({ provider: "deepseek", ok: true })
-          return { ok: true, provider: "deepseek", model: json?.model ?? "deepseek-chat", content, attempts }
-        }
-      }
-    } catch (error) {
-      const aborted = error instanceof Error && error.name === "AbortError"
-      const failure: ProviderFailureKind = aborted ? "timeout" : "unavailable"
-      attempts.push({ provider: "deepseek", ok: false, failure })
-      lastFailure = { provider: "deepseek", failure, message: `deepseek ${failure}` }
-    } finally {
-      clearTimeout(timer)
+  const result = await runAi({
+    feature: "clinical_advise",
+    json: true,
+    timeoutMs,
+    env: gatewayEnv,
+    fetchImpl: input.fetchImpl,
+    context: input.context,
+    messages: [
+      { role: "system", content: input.system },
+      { role: "user", content: input.user },
+    ],
+  })
+
+  // One attempt per provider (the gateway records one per model).
+  for (const a of result.attempts) {
+    const last = attempts.at(-1)
+    if (last && last.provider === a.provider) {
+      if (a.ok) Object.assign(last, { ok: true, failure: undefined, status: a.status })
+      else if (!last.ok) Object.assign(last, { failure: a.failure, status: a.status })
+    } else {
+      attempts.push({ provider: a.provider as ClinicalProviderId, ok: a.ok, failure: a.failure, status: a.status })
     }
   }
 
-  if (lastFailure) return { ok: false, ...lastFailure, attempts }
-  return {
-    ok: false,
-    provider: "openrouter",
-    failure: "not_configured",
-    message: "No clinical AI provider configured (OPENROUTER_API_KEY or DEEPSEEK_API_KEY)",
-    attempts,
+  if (result.ok) {
+    return { ok: true, provider: result.provider as ClinicalProviderId, model: result.model, content: result.content, attempts }
   }
+  const provider = (attempts.at(-1)?.provider ?? "openrouter") as ClinicalProviderId
+  return { ok: false, provider, failure: result.failure, message: `${provider} ${result.failure}`, attempts }
 }

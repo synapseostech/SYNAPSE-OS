@@ -9,6 +9,7 @@ import {
   type PatientContextPacket,
 } from "@synapse/interop"
 import { generateDifferential } from "@/lib/reasoning/ai"
+import { clinicalAiUnavailable } from "@/lib/ai/clinical-ai-gateway"
 
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser()
@@ -61,7 +62,10 @@ export async function POST(req: NextRequest) {
   }
   authorizePacketTenant(packet, user.tenantId)
 
-  const proposal = await generateDifferential({
+  let proposal: Awaited<ReturnType<typeof generateDifferential>>
+  try {
+    proposal = await generateDifferential({
+    context: { tenantId: user.tenantId, userId: user.id, requestId: body.encounterId ?? null },
     chiefComplaint: body.chiefComplaint,
     evidence: [],
     age: body.age,
@@ -75,7 +79,11 @@ export async function POST(req: NextRequest) {
           spo2: Number(body.vitals.spo2),
         }
       : undefined,
-  })
+    })
+  } catch (error) {
+    console.warn("[ai/diagnose] model unavailable", error instanceof Error ? error.message : error)
+    return NextResponse.json(clinicalAiUnavailable("diagnose"), { status: 503 })
+  }
 
   const recommendations = proposal.hypotheses.map((hypothesis, index) =>
     buildRecommendation({
