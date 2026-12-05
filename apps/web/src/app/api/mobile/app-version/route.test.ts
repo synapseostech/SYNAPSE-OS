@@ -33,7 +33,7 @@ describe("GET /api/mobile/app-version", () => {
       published_at: "2026-11-18T10:00:00.000Z",
     }
     const response = await GET()
-    expect(response.headers.get("cache-control")).toBe("public, max-age=300")
+    expect(response.headers.get("cache-control")).toBe("public, max-age=300, s-maxage=300, stale-while-revalidate=600")
     expect(await response.json()).toEqual({
       latestVersion: "1.4.0",
       minimumVersion: "1.2.0",

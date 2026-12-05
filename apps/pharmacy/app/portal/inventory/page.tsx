@@ -152,6 +152,9 @@ export default function InventoryPage() {
   }, [])
 
   const fetchProducts = async () => {
+    // The supplier list does not depend on the products, so it downloads
+    // alongside them instead of after them.
+    const suppliersRequest = resilientFetch("/api/admin/suppliers").catch(() => null)
     try {
       const productsResponse = await resilientFetch("/api/admin/inventory")
       const productsData = await productsResponse.json()
@@ -174,7 +177,8 @@ export default function InventoryPage() {
     // The supplier dropdown needs purchasing.manage. A stock-only user must
     // still get the product table, so this failure stays local to the dropdown.
     try {
-      const suppliersResponse = await resilientFetch("/api/admin/suppliers")
+      const suppliersResponse = await suppliersRequest
+      if (!suppliersResponse) throw new Error("suppliers unavailable")
       const suppliersData = await suppliersResponse.json()
       if (Array.isArray(suppliersData)) {
         setSuppliers(suppliersData)

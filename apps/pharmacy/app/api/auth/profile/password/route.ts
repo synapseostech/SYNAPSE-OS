@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requirePharmacyTenant } from "@/lib/api-auth"
 import { supabaseAdmin } from "@/lib/supabase/admin"
-import { verifyPassword, hashPassword, validatePasswordStrength } from "@synapse/auth"
+import { verifyPassword, hashPassword, validateNewPassword } from "@synapse/auth"
 
 export async function POST(request: NextRequest) {
   const auth = await requirePharmacyTenant()
@@ -16,8 +16,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Current and new password are required" }, { status: 400 })
   }
 
-  const strengthError = validatePasswordStrength(newPassword)
-  if (strengthError) return NextResponse.json({ error: strengthError }, { status: 400 })
+  // validateNewPassword returns { valid, errors }; the old code treated that
+  // object as an error string, so every change was refused with a 400.
+  const strength = await validateNewPassword(newPassword)
+  if (!strength.valid) {
+    return NextResponse.json({ error: strength.errors[0] ?? "Password is not strong enough." }, { status: 400 })
+  }
 
   const db = supabaseAdmin as any
   const { data: profile } = await db

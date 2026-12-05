@@ -14,6 +14,7 @@ import {
   Users,
   BarChart3,
   Wallet,
+  Plug,
 } from 'lucide-react'
 import { SynapseLogo } from '../../../components/SynapseLogo'
 import { ThemeToggle } from '../../../components/ThemeToggle'
@@ -30,6 +31,7 @@ const NAV = [
   { href: '/hospital/admin/services', label: 'Services', icon: Package },
   { href: '/hospital/admin/reports', label: 'HMIS reports', icon: BarChart3 },
   { href: '/hospital/admin/finance', label: 'Finance', icon: Wallet },
+  { href: '/hospital/admin/integrations', label: 'Integrations', icon: Plug },
   { href: '/hospital/admin/audit', label: 'Audit Log', icon: FileText },
 ]
 

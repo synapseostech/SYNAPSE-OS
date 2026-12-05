@@ -11,3 +11,11 @@ describe("production password hashing", () => {
     assert.equal(await verifyPassword("wrong-password", hash), false)
   })
 })
+
+describe("validateNewPassword", () => {
+  it("applies the strength rules", async () => {
+    const { validateNewPassword } = await import("./password.ts")
+    assert.equal((await validateNewPassword("short")).valid, false)
+    assert.deepEqual(await validateNewPassword("Kx9!river-stone"), { valid: true, errors: [] })
+  })
+})

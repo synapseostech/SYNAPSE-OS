@@ -20,3 +20,13 @@ export function validatePasswordStrength(password: string): {
   if (!/[^A-Za-z0-9]/.test(password)) errors.push('At least one special character required')
   return { valid: errors.length === 0, errors }
 }
+
+
+/**
+ * Rules for a password someone is about to set. Every sign-up, reset, change
+ * and admin-set route goes through this, so a stronger check (for example a
+ * breached-password lookup) only has to be added here.
+ */
+export async function validateNewPassword(password: string): Promise<{ valid: boolean; errors: string[] }> {
+  return validatePasswordStrength(password)
+}

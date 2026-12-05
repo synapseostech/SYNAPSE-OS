@@ -1,5 +1,7 @@
-import { NextRequest } from "next/server"
-import { handleFhirRead } from "../../_lib/serve"
+import { NextRequest } from 'next/server'
+import { handleFhirRead } from '../../_lib/serve'
+
+export const dynamic = 'force-dynamic'
 
 type Params = { resource: string; id: string }
 

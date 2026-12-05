@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { hashPassword, verifyPassword, validatePasswordStrength } from '@synapse/auth'
+import { hashPassword, verifyPassword, validateNewPassword } from '@synapse/auth'
 import { supabaseAdmin } from '@synapse/db/admin'
 import {
   isMobileAuth,
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
   }
 
-  const strength = validatePasswordStrength(newPassword)
+  const strength = await validateNewPassword(newPassword)
   if (!strength.valid) {
     return NextResponse.json({ error: strength.errors.join('. ') }, { status: 400 })
   }

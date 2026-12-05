@@ -3,7 +3,7 @@ import {
   createSession,
   hashPassword,
   signToken,
-  validatePasswordStrength,
+  validateNewPassword,
   recordAndSendTrialReceipt,
 } from "@synapse/auth"
 import { SESSION_COOKIE, SESSION_DURATION_DAYS, UGANDA_DISTRICTS } from "@synapse/config/constants"
@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
   if (!email || !email.includes("@")) {
     return NextResponse.json({ error: "A valid email is required." }, { status: 400 })
   }
-  const pwCheck = validatePasswordStrength(password)
+  const pwCheck = await validateNewPassword(password)
   if (!pwCheck.valid) {
     return NextResponse.json(
       { error: pwCheck.errors[0] ?? "Password is too weak." },

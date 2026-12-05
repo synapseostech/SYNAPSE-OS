@@ -7,8 +7,24 @@ import type { CanonicalObservation, CanonicalPerson, CanonicalSpecimen } from ".
 
 export const FHIR_VERSION = "4.0.1"
 
-/** Lab-backed resources with proven tenant-scoped read/search. */
-export const PROVEN_FHIR_RESOURCES = ["Observation", "Specimen", "DiagnosticReport"] as const
+/**
+ * Resources served over HTTP with tenant-scoped read and search, mapped from
+ * Synapse tables by ./resources.ts and checked against R4 by ./validate.ts.
+ */
+export const PROVEN_FHIR_RESOURCES = [
+  "Patient",
+  "Practitioner",
+  "Organization",
+  "Encounter",
+  "Condition",
+  "Observation",
+  "DiagnosticReport",
+  "MedicationRequest",
+  "Specimen",
+] as const
+
+/** Resources partners may create (import) with a `system/<R>.write` scope. */
+export const WRITABLE_FHIR_RESOURCES = ["Patient", "Encounter"] as const
 
 export type ProvenFhirResource = (typeof PROVEN_FHIR_RESOURCES)[number]
 
@@ -56,8 +72,8 @@ export type FhirCapabilityStatement = {
   software: { name: string; version: string }
   rest: Array<{
     mode: "server"
-    security?: { cors?: boolean; description?: string }
-    resource: Array<{ type: string; interaction: Array<{ code: string }> }>
+    security?: { cors?: boolean; description?: string; service?: unknown[]; extension?: unknown[] }
+    resource: Array<{ type: string; interaction: Array<{ code: string }>; searchParam?: Array<{ name: string; type: string }> }>
   }>
 }
 
@@ -77,7 +93,6 @@ export function toFhirPatient(person: CanonicalPerson, tenantId: string): FhirRe
     name: [{ family: person.name.family, given: person.name.given, text: person.name.text }],
     gender: person.sex === "F" ? "female" : person.sex === "M" ? "male" : "unknown",
     birthDate: person.birthDate,
-    metaTenant: tenantId,
   }
 }
 
@@ -87,7 +102,6 @@ export function toFhirPractitioner(params: { id: string; display: string; tenant
     id: params.id,
     meta: meta(),
     name: [{ text: params.display }],
-    metaTenant: params.tenantId,
   }
 }
 
@@ -97,7 +111,6 @@ export function toFhirOrganization(params: { id: string; name: string; tenantId:
     id: params.id,
     meta: meta(),
     name: params.name,
-    metaTenant: params.tenantId,
   }
 }
 
@@ -115,7 +128,6 @@ export function toFhirEncounter(params: {
     status: params.status,
     class: { system: "http://terminology.hl7.org/CodeSystem/v3-ActCode", code: params.classCode },
     subject: { reference: `Patient/${params.patientId}` },
-    metaTenant: params.tenantId,
   }
 }
 
@@ -157,7 +169,6 @@ export function toFhirCondition(params: {
         },
       ],
     },
-    metaTenant: params.tenantId,
   }
 }
 
@@ -179,7 +190,6 @@ export function toFhirServiceRequest(params: {
     code: { coding: [{ system: "http://loinc.org", code: params.code, display: params.display }], text: params.display },
     subject: { reference: `Patient/${params.patientId}` },
     encounter: params.encounterId ? { reference: `Encounter/${params.encounterId}` } : undefined,
-    metaTenant: params.tenantId,
   }
 }
 
@@ -191,7 +201,6 @@ export function toFhirSpecimen(specimen: CanonicalSpecimen, tenantId: string): F
     accessionIdentifier: { value: specimen.accession },
     subject: specimen.personId ? { reference: `Patient/${specimen.personId}` } : undefined,
     type: specimen.type ? { text: specimen.type } : undefined,
-    metaTenant: tenantId,
   }
 }
 
@@ -207,7 +216,6 @@ export function toFhirObservation(obs: CanonicalObservation, tenantId: string): 
     interpretation: obs.interpretation ? [{ coding: [{ code: obs.interpretation }] }] : undefined,
     referenceRange: obs.referenceRange ? [{ text: obs.referenceRange }] : undefined,
     specimen: obs.specimenId ? { reference: `Specimen/${obs.specimenId}` } : undefined,
-    metaTenant: tenantId,
   }
 }
 
@@ -227,7 +235,6 @@ export function toFhirDiagnosticReport(params: {
     code: { coding: [{ system: "http://loinc.org", code: params.code, display: params.display }], text: params.display },
     subject: { reference: `Patient/${params.patientId}` },
     result: params.observationIds.map((id) => ({ reference: `Observation/${id}` })),
-    metaTenant: params.tenantId,
   }
 }
 
@@ -248,7 +255,6 @@ export function toFhirMedicationRequest(params: {
     medicationCodeableConcept: { text: params.medicationDisplay },
     subject: { reference: `Patient/${params.patientId}` },
     encounter: params.encounterId ? { reference: `Encounter/${params.encounterId}` } : undefined,
-    metaTenant: params.tenantId,
   }
 }
 
@@ -271,7 +277,6 @@ export function toFhirMedicationDispense(params: {
       ? [{ reference: `MedicationRequest/${params.medicationRequestId}` }]
       : undefined,
     quantity: { value: params.quantity },
-    metaTenant: params.tenantId,
   }
 }
 
@@ -294,30 +299,64 @@ export function validateFhirResource(resource: FhirResource): string[] {
   return errors
 }
 
-export function buildCapabilityStatement(now = new Date()): FhirCapabilityStatement {
+export const FHIR_SEARCH_PARAMS: Record<ProvenFhirResource, string[]> = {
+  Patient: ["_id", "identifier", "name", "birthdate", "gender", "_lastUpdated"],
+  Practitioner: ["_id", "identifier", "name"],
+  Organization: ["_id"],
+  Encounter: ["_id", "patient", "status", "date", "_lastUpdated"],
+  Condition: ["_id", "patient", "encounter", "code"],
+  Observation: ["_id", "patient", "encounter", "code", "date", "category"],
+  DiagnosticReport: ["_id", "patient", "code", "date"],
+  MedicationRequest: ["_id", "patient", "encounter", "status"],
+  Specimen: ["_id", "patient", "accession"],
+}
+
+export function buildCapabilityStatement(now = new Date(), baseUrl = "https://synapseos.tech/fhir"): FhirCapabilityStatement {
   return {
     resourceType: "CapabilityStatement",
-    status: "draft",
+    status: "active",
     date: now.toISOString(),
     publisher: "Synapse Health Technologies Ltd",
     kind: "instance",
     fhirVersion: FHIR_VERSION,
     format: ["json"],
-    software: { name: "Synapse OS", version: "golden-0" },
+    software: { name: "Synapse OS", version: "interop-1" },
     rest: [
       {
         mode: "server",
         security: {
           cors: false,
-          description: "Tenant session required. Service-role is not exposed to clients.",
+          description:
+            "SMART Backend Services style: partners obtain a bearer token with client_credentials at " +
+            `${baseUrl}/auth/token using the client id and secret issued by the facility administrator. ` +
+            "Scopes: system/<Resource>.read|write (v1) or .rs|.cu (v2). Every request is tenant-scoped, rate limited and audited.",
+          service: [{ coding: [{ system: "http://terminology.hl7.org/CodeSystem/restful-security-service", code: "SMART-on-FHIR" }] }],
+          extension: [
+            {
+              url: "http://fhir-registry.smarthealthit.org/StructureDefinition/oauth-uris",
+              extension: [{ url: "token", valueUri: `${baseUrl}/auth/token` }],
+            },
+          ],
         },
         resource: PROVEN_FHIR_RESOURCES.map((type) => ({
           type,
-          interaction: [{ code: "read" }, { code: "search-type" }],
+          interaction: [
+            { code: "read" },
+            { code: "search-type" },
+            ...((WRITABLE_FHIR_RESOURCES as readonly string[]).includes(type) ? [{ code: "create" }] : []),
+          ],
+          searchParam: FHIR_SEARCH_PARAMS[type].map((name) => ({ name, type: searchParamType(name) })),
         })),
       },
     ],
   }
+}
+
+function searchParamType(name: string): string {
+  if (name === "date" || name === "birthdate" || name === "_lastUpdated") return "date"
+  if (name === "patient" || name === "encounter") return "reference"
+  if (name === "name") return "string"
+  return "token"
 }
 
 export function isFlagshipFhirResource(type: string): type is FlagshipFhirResource {

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@synapse/auth', () => ({
   hashPassword: (...a: unknown[]) => mocks.hash(...a),
   validatePasswordStrength: () => ({ valid: true, errors: [] }),
+  validateNewPassword: async () => ({ valid: true, errors: [] }),
 }))
 vi.mock('../../../../lib/auth/activation-email', () => ({
   trySendActivationEmail: (...a: unknown[]) => mocks.send(...a),

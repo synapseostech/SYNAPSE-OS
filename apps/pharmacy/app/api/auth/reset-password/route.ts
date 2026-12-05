@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { hashPassword, validatePasswordStrength } from '@synapse/auth'
+import { hashPassword, validateNewPassword } from '@synapse/auth'
 
 async function sha256Hex(value: string): Promise<string> {
   const bytes = new TextEncoder().encode(value)
@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Token and new password are required' }, { status: 400 })
   }
 
-  const strength = validatePasswordStrength(newPassword)
+  const strength = await validateNewPassword(newPassword)
   if (!strength.valid) {
     return NextResponse.json({ error: strength.errors.join('. ') }, { status: 400 })
   }

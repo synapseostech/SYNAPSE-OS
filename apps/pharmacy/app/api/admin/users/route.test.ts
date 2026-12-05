@@ -58,6 +58,7 @@ vi.mock('@/lib/password-setup', () => ({
 vi.mock('@synapse/auth/password', () => ({
   hashPassword: vi.fn(async () => 'hashed'),
   validatePasswordStrength: () => ({ valid: true, errors: [] }),
+  validateNewPassword: async () => ({ valid: true, errors: [] }),
 }))
 vi.mock('@/lib/supabase/admin', () => ({
   supabaseAdmin: {

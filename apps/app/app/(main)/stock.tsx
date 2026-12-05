@@ -15,6 +15,7 @@ import { SearchField } from '@/components/ui/SearchField'
 import { selectionHaptic } from '@/lib/haptics'
 import { useAuth } from '@/lib/auth'
 import { apiRequest } from '@/lib/api'
+import { readLastGood, writeLastGood } from '@/lib/cache'
 import { radii, spacing, tabBarHeight, typography, TONE_COLORS, makeStyles, useTheme } from '@/lib/theme'
 
 type StockFilter = 'all' | 'low' | 'expiring'
@@ -48,10 +49,12 @@ const STATUS_LABELS: Record<InventoryItem['status'], string> = {
   expired: 'Expired',
 }
 
+const INVENTORY_PATH = '/api/mobile/inventory'
+
 export default function StockScreen() {
   const styles = useStyles()
   const { colors } = useTheme()
-  const { token } = useAuth()
+  const { token, user } = useAuth()
   const router = useRouter()
   const [items, setItems] = useState<InventoryItem[]>([])
   const [summary, setSummary] = useState<InventorySummary | null>(null)
@@ -64,22 +67,29 @@ export default function StockScreen() {
       setLoading(false)
       return
     }
+    type InventoryResponse = { items: InventoryItem[]; summary: InventorySummary }
+    // Paint the last list this phone saw while the fresh one downloads.
+    const lastGood = await readLastGood<InventoryResponse>(user?.id, INVENTORY_PATH)
+    if (lastGood) {
+      setItems((current) => (current.length === 0 ? lastGood.items : current))
+      setSummary((current) => current ?? lastGood.summary)
+      setLoading(false)
+    }
     try {
-      const data = await apiRequest<{ items: InventoryItem[]; summary: InventorySummary }>(
-        '/api/mobile/inventory',
-        { token }
-      )
+      const data = await apiRequest<InventoryResponse>(INVENTORY_PATH, { token })
       setItems(data.items)
       setSummary(data.summary)
       setError(null)
+      void writeLastGood(user?.id, INVENTORY_PATH, data)
     } catch (err) {
-      setItems([])
+      // Keep the last good list on screen; say it could not be refreshed.
+      if (!lastGood) setItems([])
       setError(err instanceof Error ? err.message : 'Could not load inventory')
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [token])
+  }, [token, user?.id])
 
   useEffect(() => { load() }, [load])
 

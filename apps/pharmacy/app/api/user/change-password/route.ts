@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requirePharmacyTenant } from "@/lib/api-auth"
 import { supabaseAdmin } from "@/lib/supabase/admin"
-import { hashPassword, verifyPassword, validatePasswordStrength } from "@synapse/auth"
+import { hashPassword, verifyPassword, validateNewPassword } from "@synapse/auth"
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
     }
 
-    const strength = validatePasswordStrength(newPassword)
+    const strength = await validateNewPassword(newPassword)
     if (!strength.valid) {
       return NextResponse.json({ error: strength.errors.join(". ") }, { status: 400 })
     }

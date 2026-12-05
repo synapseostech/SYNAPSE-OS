@@ -112,31 +112,39 @@ export async function getContext(
   }
   if (!payload) redirect(redirectTo)
 
-  const { valid, sessionId } = await validateSession(token)
-  if (!valid) redirect(redirectTo)
-
   const tokenPayload = payload
 
-  const { data: profile, error: profileError } = await profileDb
-    .from('profiles')
-    .select(`
-      id, email, role, full_name, first_name, last_name,
-      tenant_id, synapse_id, is_admin, onboarding_complete,
-      verification_status, avatar_url, must_change_password,
-      email_verified_at, is_deleted
-    `)
-    .eq('id', tokenPayload.sub)
-    .single()
+  // The session row, the profile and the memberships are all keyed by the
+  // signed token, so they are read together rather than one after another:
+  // this runs on every authenticated request. The checks below still fail
+  // closed in the same order, and nothing read here is used unless the
+  // session is valid.
+  const [{ valid, sessionId }, profileRead, membershipRead] = await Promise.all([
+    validateSession(token),
+    profileDb
+      .from('profiles')
+      .select(`
+        id, email, role, full_name, first_name, last_name,
+        tenant_id, synapse_id, is_admin, onboarding_complete,
+        verification_status, avatar_url, must_change_password,
+        email_verified_at, is_deleted
+      `)
+      .eq('id', tokenPayload.sub)
+      .single(),
+    // One membership read serves both the account-suspension marker (a SUSPENDED
+    // platform_memberships row, see account-suspension.ts) and the platform scope below.
+    membershipDb
+      .from('platform_memberships')
+      .select('platform_role, status, expires_at')
+      .eq('user_id', tokenPayload.sub)
+      .in('status', ['ACTIVE', 'SUSPENDED']),
+  ])
+  if (!valid) redirect(redirectTo)
 
+  const { data: profile, error: profileError } = profileRead
   if (profileError || !profile) redirect(redirectTo)
 
-  // One membership read serves both the account-suspension marker (a SUSPENDED
-  // platform_memberships row, see account-suspension.ts) and the platform scope below.
-  const { data: membershipRows, error: membershipError } = await membershipDb
-    .from('platform_memberships')
-    .select('platform_role, status, expires_at')
-    .eq('user_id', profile.id as string)
-    .in('status', ['ACTIVE', 'SUSPENDED'])
+  const { data: membershipRows, error: membershipError } = membershipRead
   if (membershipError) redirect(redirectTo) // fail closed
   const memberships = (membershipRows ?? []) as Array<{ platform_role: string; status: string; expires_at: string | null }>
   const membershipSuspended = memberships.some((m) => m.status === 'SUSPENDED')
