@@ -13,6 +13,10 @@
 --                    reaches the encounter when the clinician applies it, and
 --                    the note is still signed through the normal flow. Audio
 --                    is never stored.
+--   lab_ai_interpretations  Rule findings plus the AI explanation for a set
+--                    of lab results, and the scientist's accept/reject
+--                    decision. Advisory: it never verifies or releases a
+--                    result and never clears a critical value.
 --
 -- Access: the server writes with the service role. For `authenticated`, RLS
 -- allows reads to platform admins (both tables) and to staff of the row's own
@@ -71,11 +75,39 @@ create index if not exists scribe_sessions_tenant_idx on public.scribe_sessions 
 create index if not exists scribe_sessions_patient_idx on public.scribe_sessions (patient_id) where patient_id is not null;
 create index if not exists scribe_sessions_clinician_idx on public.scribe_sessions (clinician_id) where clinician_id is not null;
 
+create table if not exists public.lab_ai_interpretations (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
+  lab_order_id uuid references public.lab_orders(id) on delete cascade,
+  lab_result_id uuid references public.lab_results(id) on delete set null,
+  patient_id uuid references public.patients(id) on delete set null,
+  result_ids uuid[] not null default '{}',
+  rule_findings jsonb not null default '[]'::jsonb,
+  ai jsonb,
+  ai_failure text,
+  provider text,
+  model text,
+  prompt_version text not null,
+  requested_by uuid references public.profiles(id) on delete set null,
+  review_status text not null default 'pending' check (review_status in ('pending', 'accepted', 'rejected')),
+  review_note text,
+  reviewed_by uuid references public.profiles(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists lab_ai_interpretations_order_idx on public.lab_ai_interpretations (lab_order_id, created_at desc) where lab_order_id is not null;
+create index if not exists lab_ai_interpretations_result_idx on public.lab_ai_interpretations (lab_result_id) where lab_result_id is not null;
+create index if not exists lab_ai_interpretations_tenant_idx on public.lab_ai_interpretations (tenant_id, created_at desc);
+create index if not exists lab_ai_interpretations_patient_idx on public.lab_ai_interpretations (patient_id) where patient_id is not null;
+create index if not exists lab_ai_interpretations_requested_by_idx on public.lab_ai_interpretations (requested_by) where requested_by is not null;
+create index if not exists lab_ai_interpretations_reviewed_by_idx on public.lab_ai_interpretations (reviewed_by) where reviewed_by is not null;
+
 do $$
 declare
   t text;
 begin
-  foreach t in array array['ai_call_logs', 'scribe_sessions'] loop
+  foreach t in array array['ai_call_logs', 'scribe_sessions', 'lab_ai_interpretations'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
     execute format('revoke all on public.%I from public, anon', t);
@@ -104,6 +136,16 @@ create policy scribe_sessions_tenant_read on public.scribe_sessions
     or exists (select 1 from public.profiles p
                where p.id = (select auth.uid())
                  and p.tenant_id = scribe_sessions.tenant_id)
+  );
+
+drop policy if exists lab_ai_interpretations_tenant_read on public.lab_ai_interpretations;
+create policy lab_ai_interpretations_tenant_read on public.lab_ai_interpretations
+  for select to authenticated
+  using (
+    (select public.is_platform_admin())
+    or exists (select 1 from public.profiles p
+               where p.id = (select auth.uid())
+                 and p.tenant_id = lab_ai_interpretations.tenant_id)
   );
 
 commit;
