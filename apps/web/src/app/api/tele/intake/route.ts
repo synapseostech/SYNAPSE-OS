@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
-import { GoogleGenAI } from '@google/genai'
+import { configuredProviders, runAi } from '../../../../lib/ai/gateway'
 import { verifyToken, validateSession } from '@synapse/auth'
 import { SESSION_COOKIE } from '@synapse/config/constants'
 import { createServiceClient } from '../../../../lib/supabase/server'
@@ -119,29 +119,31 @@ export async function POST(req: NextRequest) {
     const suppliedCaseId =
       typeof body?.caseId === 'string' && UUID_PATTERN.test(body.caseId) ? body.caseId : null
 
-    const apiKey = process.env.GEMINI_API_KEY
-    if (!apiKey) {
-      console.error('[tele/intake] GEMINI_API_KEY is not configured')
+    if (configuredProviders().length === 0) {
+      console.error('[tele/intake] no AI provider is configured')
       return NextResponse.json(
         { error: 'Triage is temporarily unavailable', code: 'AI_UNAVAILABLE' },
         { status: 503 },
       )
     }
 
-    const genAI = new GoogleGenAI({ apiKey })
-
-    const conversation = messages
-      .map((m) => `${m.role === 'user' ? 'Patient' : 'Triage AI'}: ${m.content}`)
-      .join('\n')
-
-    const prompt = `${SYSTEM}\n\nConversation:\n${conversation}\n\nTriage AI:`
-
-    const result = await genAI.models.generateContent({
-      model: 'gemini-2.0-flash',
-      contents: prompt,
+    // Through the AI gateway: provider fallback, de-identification, call log.
+    const result = await runAi({
+      feature: 'triage',
+      context: { userId: sessionUserId ?? null, requestId: suppliedCaseId },
+      messages: [
+        { role: 'system', content: SYSTEM },
+        ...messages.map((m) => ({ role: m.role === 'user' ? ('user' as const) : ('assistant' as const), content: m.content })),
+      ],
     })
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: 'Triage is temporarily unavailable', code: 'AI_UNAVAILABLE' },
+        { status: 503 },
+      )
+    }
 
-    const text = (result.text ?? '').trim()
+    const text = result.content.trim()
 
     let reply = text
     let triage: Record<string, unknown> | null = null
