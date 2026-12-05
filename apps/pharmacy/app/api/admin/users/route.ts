@@ -5,7 +5,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin"
 import { sendEmail, generateWelcomeEmail } from "@/lib/email"
 import { generatePassword } from "@/lib/utils"
 import { ADMIN_RESET_LINK_TTL_HOURS, INVITE_LINK_TTL_HOURS, issuePasswordSetupLink } from "@/lib/password-setup"
-import { hashPassword, validatePasswordStrength } from "@synapse/auth/password"
+import { hashPassword, validateNewPassword } from "@synapse/auth/password"
 
 const db = supabaseAdmin
 
@@ -231,7 +231,7 @@ export async function POST(request: NextRequest) {
         ? providedPassword.trim()
         : null
     if (customPassword) {
-      const strength = validatePasswordStrength(customPassword)
+      const strength = await validateNewPassword(customPassword)
       if (!strength.valid) {
         return NextResponse.json(
           { error: strength.errors[0] ?? "Password is too weak" },
@@ -441,7 +441,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (typeof setPassword === "string" && setPassword.trim().length > 0) {
-      const strength = validatePasswordStrength(setPassword.trim())
+      const strength = await validateNewPassword(setPassword.trim())
       if (!strength.valid) {
         return NextResponse.json({ error: strength.errors[0] ?? "Password is too weak" }, { status: 400 })
       }

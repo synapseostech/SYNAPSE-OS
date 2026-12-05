@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { hashPassword, hashToken, revokeAllUserSessions, validatePasswordStrength, verifyShortToken } from '@synapse/auth'
+import { hashPassword, hashToken, revokeAllUserSessions, validateNewPassword, verifyShortToken } from '@synapse/auth'
 import { supabaseAdmin } from '@synapse/db/admin'
 
 export async function POST(req: NextRequest) {
@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Reset token and password are required.' }, { status: 400 })
   }
 
-  const strength = validatePasswordStrength(password)
+  const strength = await validateNewPassword(password)
   if (!strength.valid) {
     return NextResponse.json({ error: strength.errors[0] ?? 'Password is not strong enough.' }, { status: 400 })
   }

@@ -16,6 +16,7 @@ vi.mock("@synapse/auth", () => ({
   hashPassword: vi.fn(async () => "hashed"),
   signToken: vi.fn(async () => "tok"),
   validatePasswordStrength: () => ({ valid: true, errors: [] }),
+  validateNewPassword: async () => ({ valid: true, errors: [] }),
   recordAndSendTrialReceipt: vi.fn(async () => undefined),
 }))
 vi.mock("@synapse/email", () => ({ sendWelcome: vi.fn(async () => undefined) }))

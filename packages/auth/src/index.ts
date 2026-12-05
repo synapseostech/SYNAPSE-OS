@@ -15,7 +15,7 @@ export {
 } from './activation'
 export type { AccountState, AccountStateCode, AccountStateProfile, AccountStateResponse } from './activation'
 
-export { hashPassword, verifyPassword, validatePasswordStrength } from './password'
+export { hashPassword, verifyPassword, validatePasswordStrength, validateNewPassword, isPasswordBreached, BREACHED_PASSWORD_ERROR } from './password'
 
 export {
   createAndSendOTP,

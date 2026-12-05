@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
-import { hashPassword, validatePasswordStrength } from '@synapse/auth'
+import { hashPassword, validateNewPassword } from '@synapse/auth'
 import { supabaseAdmin } from '@synapse/db/admin'
 import { trySendActivationEmail } from '../../../../../lib/auth/activation-email'
 import { handleExistingAccountSignup, signupAccepted } from '../../../../../lib/auth/signup-response'
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Name, email, and password are required.' }, { status: 400 })
     }
 
-    const strength = validatePasswordStrength(password)
+    const strength = await validateNewPassword(password)
     if (!strength.valid) {
       return NextResponse.json({ error: strength.errors[0] ?? 'Password is not strong enough.' }, { status: 400 })
     }
