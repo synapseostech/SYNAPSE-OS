@@ -39,6 +39,7 @@ export async function adviseClinical(input: ClinicalAdviceRequest): Promise<Clin
     forceMock: input.forceMock,
     fetchImpl: input.fetchImpl,
     env: input.env,
+    context: { tenantId: input.packet.tenantId, userId: input.packet.clinicianId, requestId: input.packet.encounterId ?? null },
   })
 
   let parsed: ParsedModelAdvice | null = null

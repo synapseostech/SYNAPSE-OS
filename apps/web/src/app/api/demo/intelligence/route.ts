@@ -9,12 +9,7 @@ import {
   type IntelligenceTask,
   type PatientContextPacket,
 } from "@synapse/interop"
-import {
-  completeOpenRouterChat,
-  isOpenRouterConfigured,
-  resolveOpenRouterModels,
-} from "../../../../lib/ai/openrouter"
-import { completeGroqClinicalJson, isGroqConfigured } from "../../../../lib/ai/groq-clinical"
+import { parseJsonReply, runAi } from "../../../../lib/ai/gateway"
 import { checkRateLimit, rateLimiters } from "../../../../lib/rate-limit"
 
 export const runtime = "nodejs"
@@ -62,7 +57,7 @@ function syntheticProposal(task: IntelligenceTask, packet: PatientContextPacket)
 
 function parseLiveProposal(content: string) {
   try {
-    const json = JSON.parse(content) as {
+    const json = (parseJsonReply(content) ?? {}) as {
       conditionName?: string
       cantMiss?: boolean
       confidence?: number
@@ -91,27 +86,12 @@ function proposalMessages(task: IntelligenceTask, packet: PatientContextPacket) 
 }
 
 async function liveProposal(task: IntelligenceTask, packet: PatientContextPacket) {
-  // Groq first (fast, free plan), then OpenRouter, then the synthetic fallback.
-  if (isGroqConfigured()) {
-    const groq = await completeGroqClinicalJson({ messages: proposalMessages(task, packet), timeoutMs: 8_000, maxTokens: 800 })
-    const proposal = groq.ok ? parseLiveProposal(groq.content) : null
-    if (groq.ok && proposal) return { proposal, provider: "groq" as const, model: groq.model }
-  }
-  const key = process.env.OPENROUTER_API_KEY?.trim()
-  if (!isOpenRouterConfigured() || !key) return null
-  const result = await completeOpenRouterChat({
-    apiKey: key,
-    models: resolveOpenRouterModels(),
-    jsonMode: true,
-    timeoutMs: 8_000,
-    title: "Synapse Demo Intelligence",
-    referer: "https://demo.synapseos.tech",
-    messages: proposalMessages(task, packet),
-  })
+  // Through the AI gateway: Groq first, then the other providers, logged to ai_call_logs.
+  const result = await runAi({ feature: "demo", json: true, timeoutMs: 10_000, maxTokens: 800, messages: proposalMessages(task, packet) })
   if (!result.ok) return null
   const proposal = parseLiveProposal(result.content)
   if (!proposal) return null
-  return { proposal, provider: "openrouter" as const, model: result.model }
+  return { proposal, provider: result.provider, model: result.model }
 }
 
 export async function POST(req: NextRequest) {

@@ -2,7 +2,7 @@ import type { ClinicianDecision, PatientContextPacket, StructuredRecommendation 
 import type { VerifiedIcd11Candidate } from "./model-output"
 import type { ProviderFailureKind } from "./provider-router"
 
-export type ClinicalProviderId = "openrouter" | "google" | "deepseek" | "nvidia" | "mock" | "none"
+export type ClinicalProviderId = "groq" | "openrouter" | "gemini" | "google" | "deepseek" | "nvidia" | "mock" | "none"
 
 export type ClinicalAdviceRequest = {
   packet: PatientContextPacket

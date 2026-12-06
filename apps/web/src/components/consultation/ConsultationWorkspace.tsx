@@ -16,6 +16,7 @@ import { DifferentialPanel, type OrderableTest } from './DifferentialPanel'
 import { DiagnosesCard } from './DiagnosesCard'
 import { FindingsPicker } from './FindingsPicker'
 import { LastVisitCard, PatientBanner, TrendsCard } from './PatientContextPanel'
+import { ScribePanel, type ScribeFieldKey } from './ScribePanel'
 import type { WorkspaceResponse } from './types'
 
 type Fields = {
@@ -188,6 +189,17 @@ export function ConsultationWorkspace({ encounterId }: { encounterId: string }) 
     setSave('idle')
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => void persistRef.current(), 1200)
+  }
+
+  // A drafted section goes into an empty field as is, or under what is already written.
+  const applyScribeText = (field: ScribeFieldKey, text: string) => {
+    if (locked) return
+    setFields((current) => {
+      if (!current) return current
+      const existing = current[field].trim()
+      return { ...current, [field]: existing ? `${existing}\n${text}` : text }
+    })
+    markDirty()
   }
 
   useEffect(() => {
@@ -416,6 +428,8 @@ export function ConsultationWorkspace({ encounterId }: { encounterId: string }) 
                 })}
               </div>
             </div>
+
+            <ScribePanel encounterId={encounterId} disabled={locked} onUse={applyScribeText} />
 
             <div className="clinical-card p-4">
               <h2 className="mb-3 text-sm font-semibold text-primary-color">History & examination</h2>
