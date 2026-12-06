@@ -100,7 +100,10 @@ describe('FHIR authentication', () => {
     expect(body.scope).toBe('system/Patient.read') // Observation was never granted
     const ok = await search(get('Patient', `Bearer ${body.access_token}`), params({ resource: 'Patient' }))
     expect(ok.status).toBe(200)
-    const tampered = body.access_token.slice(0, -2) + (body.access_token.endsWith('A') ? 'BB' : 'AA')
+    // Change a character well inside the signature: the last base64url character
+    // carries padding bits, so editing only the end can leave the signature intact.
+    const at = body.access_token.length - 8
+    const tampered = body.access_token.slice(0, at) + (body.access_token[at] === 'A' ? 'Q' : 'A') + body.access_token.slice(at + 1)
     expect((await search(get('Patient', `Bearer ${tampered}`), params({ resource: 'Patient' }))).status).toBe(401)
     // Revocation applies to tokens already issued.
     mem.tables.interop_partner_clients![0]!.revoked_at = '2026-12-02T00:00:00Z'
