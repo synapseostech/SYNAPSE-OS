@@ -5,6 +5,7 @@
  */
 import { logAiCallToDatabase, type AiCallContext, type AiFailure, type AiLogger } from "./gateway"
 import { GROQ_TRANSCRIBE_URL } from "./providers"
+import { checkAiSwitch, type SwitchLoader } from "./switches"
 
 export const TRANSCRIBE_MODELS = ["whisper-large-v3-turbo", "whisper-large-v3"] as const
 /** Groq's free plan accepts uploads up to 25 MB. */
@@ -26,6 +27,7 @@ export async function transcribeAudio(input: {
   fetchImpl?: typeof fetch
   logger?: AiLogger
   timeoutMs?: number
+  switchLoader?: SwitchLoader
 }): Promise<TranscribeResult> {
   const env = input.env ?? process.env
   const fetchImpl = input.fetchImpl ?? fetch
@@ -54,6 +56,9 @@ export async function transcribeAudio(input: {
 
   if (input.audio.size === 0) return { ok: false, failure: "empty", latencyMs: 0 }
   if (input.audio.size > MAX_AUDIO_BYTES) return { ok: false, failure: "too_large", latencyMs: 0 }
+  if ((await checkAiSwitch("transcribe", input.context?.tenantId, input.switchLoader)).disabled) {
+    return log({ ok: false, failure: "disabled", latencyMs: 0 }, null)
+  }
   if (!key) return log({ ok: false, failure: "not_configured", latencyMs: 0 }, null)
 
   const deadline = started + (input.timeoutMs ?? 45_000)

@@ -6,6 +6,7 @@ import {
 } from '@synapse/auth/mfa'
 import { SESSION_COOKIE } from '@synapse/config/constants'
 import { decideMutationOrigin, hasAuthCookie } from '@synapse/auth/mutation-origin'
+import { fetchReadOnlyMode, readOnlyApplies, readOnlyBody } from '@synapse/auth/read-only-mode'
 import { evaluateEntitlement } from '@synapse/auth/billing/entitlement'
 import { isManagedHost } from './lib/managed-host'
 
@@ -409,6 +410,14 @@ export async function middleware(request: NextRequest) {
   })
   if (!originDecision.allow) {
     return NextResponse.json({ error: 'cross_origin_mutation_blocked' }, { status: 403 })
+  }
+
+  // Platform read-only mode (admin.synapseos.tech → Platform switches).
+  if (readOnlyApplies(request.method, pathname)) {
+    const readOnly = await fetchReadOnlyMode()
+    if (readOnly.enabled) {
+      return NextResponse.json(readOnlyBody(readOnly), { status: 503, headers: { 'Retry-After': '120' } })
+    }
   }
 
   // ── Feature 2: resolve a custom domain → tenant and forward it as headers.

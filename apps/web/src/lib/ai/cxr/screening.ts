@@ -26,6 +26,7 @@
  * feature `imaging_assist`, metadata only.
  */
 import { logAiCallToDatabase, type AiCallContext, type AiLogger } from "../gateway/gateway"
+import { checkAiSwitch, type SwitchLoader } from "../gateway/switches"
 
 export const MAX_CXR_BYTES = 4 * 1024 * 1024 // under Vercel's 4.5 MB request limit
 export const CXR_IMAGE_TYPES = ["image/jpeg", "image/png", "application/dicom"] as const
@@ -42,7 +43,7 @@ export type CadResult = {
 
 export type CxrScreenOutcome =
   | ({ ok: true; vendor: string; threshold: number; aboveThreshold: boolean; latencyMs: number } & CadResult)
-  | { ok: false; vendor: string; failure: "not_configured" | "too_large" | "unsupported_type" | "auth" | "timeout" | "unavailable" | "invalid_response"; latencyMs: number }
+  | { ok: false; vendor: string; failure: "disabled" | "not_configured" | "too_large" | "unsupported_type" | "auth" | "timeout" | "unavailable" | "invalid_response"; latencyMs: number }
 
 /** Scores from 0–100 vendors come back as 0–1. */
 export function toUnit(value: unknown): number | null {
@@ -125,6 +126,7 @@ export async function screenChestXray(input: {
   fetchImpl?: typeof fetch
   logger?: AiLogger
   timeoutMs?: number
+  switchLoader?: SwitchLoader
 }): Promise<CxrScreenOutcome> {
   const env = input.env ?? process.env
   const vendor = (env.CXR_AI_VENDOR ?? "cad").trim().slice(0, 40) || "cad"
@@ -152,6 +154,9 @@ export async function screenChestXray(input: {
   const fail = (failure: Extract<CxrScreenOutcome, { ok: false }>["failure"], status?: number) =>
     done({ ok: false, vendor, failure, latencyMs: Date.now() - started }, status)
 
+  if ((await checkAiSwitch("imaging_assist", input.context?.tenantId, input.switchLoader)).disabled) {
+    return done({ ok: false, vendor, failure: "disabled", latencyMs: 0 })
+  }
   if (!cxrConfigured(env)) return { ok: false, vendor, failure: "not_configured", latencyMs: 0 }
   if (input.image.size > MAX_CXR_BYTES) return { ok: false, vendor, failure: "too_large", latencyMs: 0 }
   if (input.image.type && !(CXR_IMAGE_TYPES as readonly string[]).includes(input.image.type)) {
@@ -185,6 +190,8 @@ export async function screenChestXray(input: {
 
 export function cxrFailureMessage(failure: Extract<CxrScreenOutcome, { ok: false }>["failure"]): string {
   switch (failure) {
+    case "disabled":
+      return "Chest X-ray screening has been switched off by the Synapse administrator."
     case "not_configured":
       return "No CAD service is connected for chest X-ray screening. Ask the administrator to add one."
     case "too_large":

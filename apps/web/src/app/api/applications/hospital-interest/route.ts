@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
+import { applicationsClosedResponse } from "../../../../lib/platform/platform-settings"
 import { createServiceClient } from "@/lib/supabase/server"
 
 export async function POST(req: NextRequest) {
+  const closed = await applicationsClosedResponse()
+  if (closed) return closed
   const body = await req.json().catch(() => ({}))
   const hospitalName = String(body.hospital_name ?? "").trim()
   const contactEmail = String(body.contact_email ?? "").trim()

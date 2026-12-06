@@ -17,6 +17,7 @@
     "./account-suspension": "./src/account-suspension.ts",
     "./workspaces": "./src/workspaces.ts",
     "./mutation-origin": "./src/mutation-origin.ts",
+    "./read-only-mode": "./src/read-only-mode.ts",
     "./password":   "./src/password.ts",
     "./redirects":  "./src/redirects.ts",
     "./tenant-guard": "./src/tenant-guard.server.ts",
