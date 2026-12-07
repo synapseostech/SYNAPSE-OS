@@ -14,6 +14,7 @@
     "./deployment-modes": "./src/deployment-modes.ts",
     "./theme": "./src/theme.ts",
     "./company": "./src/company.ts",
+    "./csp": "./src/csp.ts",
     "./typography.css": "./typography.css"
   },
   "scripts": {

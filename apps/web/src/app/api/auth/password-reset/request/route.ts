@@ -1,3 +1,4 @@
+import { throttlePublic } from '@/lib/public-throttle'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@synapse/db/admin'
 import { sendUserPasswordReset } from '@/lib/auth/password-reset.server'
@@ -10,6 +11,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true })
   }
 
+  // 10 requests per IP per 15 minutes and 3 reset emails per address per hour.
+  const throttled = await throttlePublic(req, 'password-reset', {
+    perIp: { limit: 10, windowSeconds: 15 * 60 },
+    perKey: { key: email, limit: 3, windowSeconds: 60 * 60 },
+  })
+  if (throttled) return throttled
+
   const { data: profile } = await supabaseAdmin
     .from('profiles')
     .select('id, email, full_name, first_name')
@@ -17,7 +25,8 @@ export async function POST(req: NextRequest) {
     .maybeSingle()
 
   if (profile?.id && profile.email) {
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? req.nextUrl.origin
+    // Never build reset links from the request Host header (host-header poisoning).
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.synapseos.tech'
     const name =
       (profile.full_name as string | null) ??
       (profile.first_name as string | null) ??

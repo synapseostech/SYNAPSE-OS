@@ -2,6 +2,7 @@
 import { Suspense, useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
+import { safeInternalPath } from '@synapse/auth/redirects'
 import { SynapseLogo } from '../../components/SynapseLogo'
 import { ThemeToggle } from '../../components/ThemeToggle'
 
@@ -99,7 +100,7 @@ function NoticeBox({ msg }: { msg: string }) {
 
 
 function resolvePostAuthDestination(nextPath: string | null | undefined, redirectTo?: string): string {
-  const next = String(nextPath || '').trim()
+  const next = safeInternalPath(nextPath, '')
   const forced = String(redirectTo || '').trim()
   // Security / onboarding gates always win over deep-links.
   if (
@@ -140,7 +141,8 @@ function LoginContent() {
 
   const router      = useRouter()
   const searchParams = useSearchParams()
-  const next        = searchParams.get('next') || '/health/dashboard'
+  // Same-site paths only: a crafted ?next= must never send a user off-site after sign-in.
+  const next        = safeInternalPath(searchParams.get('next'), '/health/dashboard')
   const activated   = searchParams.get('activated') === '1'
   const activationStatus = searchParams.get('activation')
   const activationEmail = searchParams.get('email')

@@ -459,6 +459,7 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/api/public') ||
     pathname.startsWith('/api/auth/') ||
     pathname.startsWith('/api/customer/') ||
+    pathname === '/api/csp-report' ||
     pathname === '/api/auth/cloud-verify'
   const isMfaPage = pathname === '/auth/2fa'
   const isOnboardingPage = pathname.startsWith('/onboarding')

@@ -1,8 +1,11 @@
+import { throttlePublic } from '@/lib/public-throttle'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '../../../../lib/supabase/server'
 import { resend, NOTIFY_EMAILS, FROM_EMAIL, FROM_NAME, brandedEmail } from '../../../../lib/resend'
 
 export async function POST(req: NextRequest) {
+  const throttled = await throttlePublic(req, 'application-pilot', { perIp: { limit: 5, windowSeconds: 60 * 60 } })
+  if (throttled) return throttled
   const body = await req.json().catch(() => ({}))
 
   const {

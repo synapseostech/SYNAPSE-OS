@@ -8,6 +8,7 @@
 
 import { supabaseAdmin } from '@synapse/db/admin'
 import { matchingTotpTimeStep } from './totp'
+import { guardTotpAttempt } from './attempt-limit'
 
 export const DESTRUCTIVE_ACTION_MFA_MAX_AGE_MS = 5 * 60 * 1000 // 5 minutes
 
@@ -34,7 +35,7 @@ export async function hasRecentVerifiedMfa(
 
 export type StepUpMfaResult =
   | { ok: true }
-  | { ok: false; code: 'NOT_ENROLLED' | 'INVALID_CODE' | 'REPLAYED_CODE' | 'ENROLLMENT_READ_FAILED' | 'ASSURANCE_WRITE_FAILED' }
+  | { ok: false; code: 'NOT_ENROLLED' | 'INVALID_CODE' | 'TOO_MANY_ATTEMPTS' | 'REPLAYED_CODE' | 'ENROLLMENT_READ_FAILED' | 'ASSURANCE_WRITE_FAILED' }
 
 /**
  * Explicit step-up: verifies a fresh TOTP code against the user's existing
@@ -65,7 +66,10 @@ export async function verifyStepUpMfa(userId: string, sessionId: string, code: s
   if (enrollmentError) return { ok: false, code: 'ENROLLMENT_READ_FAILED' }
   if (!enrollment) return { ok: false, code: 'NOT_ENROLLED' }
 
-  const matchedStep = await matchingTotpTimeStep(enrollment.secret as string, code)
+  // Same per-user budget as the login code: 5 wrong codes per 15 minutes.
+  const attempt = await guardTotpAttempt(userId, () => matchingTotpTimeStep(enrollment.secret as string, code), (step) => step !== null)
+  if (attempt.locked) return { ok: false, code: attempt.locked.reason === 'unavailable' ? 'ASSURANCE_WRITE_FAILED' : 'TOO_MANY_ATTEMPTS' }
+  const matchedStep = attempt.result
   if (matchedStep === null) return { ok: false, code: 'INVALID_CODE' }
 
   // Global per-code single-use: the exact time-step that matched can never be

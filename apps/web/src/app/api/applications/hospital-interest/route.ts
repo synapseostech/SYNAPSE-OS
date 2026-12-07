@@ -1,7 +1,10 @@
+import { throttlePublic } from '@/lib/public-throttle'
 import { NextRequest, NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase/server"
 
 export async function POST(req: NextRequest) {
+  const throttled = await throttlePublic(req, 'application-hospital', { perIp: { limit: 5, windowSeconds: 60 * 60 } })
+  if (throttled) return throttled
   const body = await req.json().catch(() => ({}))
   const hospitalName = String(body.hospital_name ?? "").trim()
   const contactEmail = String(body.contact_email ?? "").trim()

@@ -1,7 +1,10 @@
+import { throttlePublic } from '@/lib/public-throttle'
 import { NextRequest, NextResponse } from 'next/server'
 import { resend, NOTIFY_EMAILS, FROM_EMAIL, FROM_NAME, brandedEmail } from '../../../lib/resend'
 
 export async function POST(req: NextRequest) {
+  const throttled = await throttlePublic(req, 'contact', { perIp: { limit: 8, windowSeconds: 60 * 60 } })
+  if (throttled) return throttled
   const body = await req.json().catch(() => ({}))
   const { name, email, subject, message, intent } = body
 

@@ -97,3 +97,24 @@ export function getPostLoginPath(ctx: PostLoginContext): string {
 export function isExternalRedirect(path: string): boolean {
   return path.startsWith('http://') || path.startsWith('https://')
 }
+
+/**
+ * A `?next=` / `?redirectTo=` value made safe to navigate to after sign-in:
+ * only same-site absolute paths survive. Anything that could leave the site
+ * (`https://…`, `//host`, `/\host`, `javascript:`, control characters) yields
+ * the fallback, so a crafted login link can never send a user to another origin.
+ */
+export function safeInternalPath(value: string | null | undefined, fallback: string): string {
+  const raw = String(value ?? '').trim()
+  if (!raw) return fallback
+  if (!raw.startsWith('/')) return fallback
+  if (raw.startsWith('//') || raw.startsWith('/\\')) return fallback
+  if (/[\u0000-\u001f\u007f\\]/.test(raw)) return fallback
+  try {
+    const parsed = new URL(raw, 'https://synapse.invalid')
+    if (parsed.origin !== 'https://synapse.invalid') return fallback
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`
+  } catch {
+    return fallback
+  }
+}

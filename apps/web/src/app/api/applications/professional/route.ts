@@ -1,8 +1,11 @@
+import { throttlePublic } from '@/lib/public-throttle'
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '../../../../lib/supabase/server'
+import { createServiceClient } from '../../../../lib/supabase/server'
 import { resend, NOTIFY_EMAILS, FROM_EMAIL, FROM_NAME, brandedEmail } from '../../../../lib/resend'
 
 export async function POST(req: NextRequest) {
+  const throttled = await throttlePublic(req, 'application-professional', { perIp: { limit: 5, windowSeconds: 60 * 60 } })
+  if (throttled) return throttled
   const body = await req.json().catch(() => ({}))
   const {
     fullName, email, phone, role, specialty, licenseNumber,
@@ -14,7 +17,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'fullName, email, and role are required' }, { status: 400 })
   }
 
-  const supabase = await createClient()
+  const supabase = createServiceClient()
   await (supabase as any).from('professional_leads').upsert(
     {
       full_name: fullName,

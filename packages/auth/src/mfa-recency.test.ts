@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ from: vi.fn(), matching: vi.fn() }))
 vi.mock('@synapse/db/admin', () => ({ supabaseAdmin: { from: mocks.from } }))
 vi.mock('./totp', () => ({ matchingTotpTimeStep: mocks.matching }))
+vi.mock('./attempt-limit', () => ({
+  guardTotpAttempt: async (_id: string, check: () => Promise<unknown>) => ({ locked: null, result: await check() }),
+}))
 import { hasRecentVerifiedMfa, verifyStepUpMfa } from './mfa-recency'
 
 type FakeQuery = {
