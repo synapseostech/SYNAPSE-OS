@@ -1,3 +1,4 @@
+import { throttlePublic } from '@/lib/public-throttle'
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -9,6 +10,8 @@ type FeedbackBody = {
 };
 
 export async function POST(req: NextRequest) {
+  const throttled = await throttlePublic(req, 'demo-feedback', { perIp: { limit: 10, windowSeconds: 60 * 60 } })
+  if (throttled) return throttled
   try {
     const body = (await req.json()) as FeedbackBody;
     const { category, message, email } = body;

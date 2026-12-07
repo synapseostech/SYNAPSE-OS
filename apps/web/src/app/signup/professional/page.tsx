@@ -14,7 +14,6 @@ const SPECIALTIES = [
 ]
 
 type Step = 1 | 2 | 3 | 4 | 5
-type CheckState = 'idle' | 'checking' | 'ok' | 'fail'
 
 export default function ProfessionalSignupPage() {
   const router = useRouter()
@@ -22,8 +21,6 @@ export default function ProfessionalSignupPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [showPw, setShowPw] = useState(false)
-  const [docCheck, setDocCheck] = useState<CheckState>('idle')
-  const [faceCheck, setFaceCheck] = useState<CheckState>('idle')
 
   const licenseRef = useRef<HTMLInputElement>(null)
   const selfieRef = useRef<HTMLInputElement>(null)
@@ -56,7 +53,6 @@ export default function ProfessionalSignupPage() {
     if (!file) return
     const b64 = await fileToB64(file)
     setForm(prev => ({ ...prev, license_file: file, license_b64: b64, license_mime: file.type }))
-    setDocCheck('idle')
   }
 
   async function handleSelfieUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -64,39 +60,6 @@ export default function ProfessionalSignupPage() {
     if (!file) return
     const b64 = await fileToB64(file)
     setForm(prev => ({ ...prev, selfie_file: file, selfie_b64: b64, selfie_mime: file.type }))
-    setFaceCheck('idle')
-  }
-
-  async function runDocCheck() {
-    if (!form.license_b64) return
-    setDocCheck('checking')
-    try {
-      const res = await fetch('/api/verification/document-check', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageB64: form.license_b64, mimeType: form.license_mime }),
-      })
-      const data = await res.json() as { valid: boolean }
-      setDocCheck(data.valid ? 'ok' : 'fail')
-    } catch {
-      setDocCheck('fail')
-    }
-  }
-
-  async function runFaceCheck() {
-    if (!form.selfie_b64) return
-    setFaceCheck('checking')
-    try {
-      const res = await fetch('/api/verification/face-check', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageB64: form.selfie_b64, mimeType: form.selfie_mime }),
-      })
-      const data = await res.json() as { valid: boolean }
-      setFaceCheck(data.valid ? 'ok' : 'fail')
-    } catch {
-      setFaceCheck('fail')
-    }
   }
 
   async function handleSubmit() {
@@ -318,24 +281,11 @@ export default function ProfessionalSignupPage() {
                   {form.license_file ? form.license_file.name : 'Click to upload document'}
                 </span>
               </button>
-              {form.license_file && (
-                <button
-                  type="button"
-                  onClick={runDocCheck}
-                  disabled={docCheck === 'checking'}
-                  className="mt-3 w-full rounded-xl py-2.5 text-sm font-semibold transition-all"
-                  style={{
-                    background: docCheck === 'ok' ? 'rgba(34,197,94,0.1)' : docCheck === 'fail' ? 'rgba(239,68,68,0.1)' : 'rgba(249,115,22,0.1)',
-                    color: docCheck === 'ok' ? '#22C55E' : docCheck === 'fail' ? '#EF4444' : 'var(--brand-orange)',
-                    border: `1px solid ${docCheck === 'ok' ? 'rgba(34,197,94,0.3)' : docCheck === 'fail' ? 'rgba(239,68,68,0.3)' : 'var(--border-orange)'}`,
-                  }}
-                >
-                  {docCheck === 'checking' && '⟳ AI checking document…'}
-                  {docCheck === 'ok' && '✓ Document verified by AI'}
-                  {docCheck === 'fail' && '✗ Could not verify — try a clearer image'}
-                  {docCheck === 'idle' && '✦ Run AI document check'}
-                </button>
-              )}
+              {form.license_file ? (
+                <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  A Synapse reviewer checks your document before your account is approved.
+                </p>
+              ) : null}
             </div>
             <div className="flex gap-3">
               <button type="button" onClick={() => setStep(2)} className="btn-secondary flex-1">Back</button>
@@ -379,24 +329,11 @@ export default function ProfessionalSignupPage() {
                   {form.selfie_file ? 'Change photo' : 'Take or upload selfie'}
                 </span>
               </button>
-              {form.selfie_file && (
-                <button
-                  type="button"
-                  onClick={runFaceCheck}
-                  disabled={faceCheck === 'checking'}
-                  className="mt-3 w-full rounded-xl py-2.5 text-sm font-semibold transition-all"
-                  style={{
-                    background: faceCheck === 'ok' ? 'rgba(34,197,94,0.1)' : faceCheck === 'fail' ? 'rgba(239,68,68,0.1)' : 'rgba(249,115,22,0.1)',
-                    color: faceCheck === 'ok' ? '#22C55E' : faceCheck === 'fail' ? '#EF4444' : 'var(--brand-orange)',
-                    border: `1px solid ${faceCheck === 'ok' ? 'rgba(34,197,94,0.3)' : faceCheck === 'fail' ? 'rgba(239,68,68,0.3)' : 'var(--border-orange)'}`,
-                  }}
-                >
-                  {faceCheck === 'checking' && '⟳ AI scanning face…'}
-                  {faceCheck === 'ok' && '✓ Face detected — verified'}
-                  {faceCheck === 'fail' && '✗ Could not detect face clearly — try again'}
-                  {faceCheck === 'idle' && '✦ Run AI face check'}
-                </button>
-              )}
+              {form.selfie_file ? (
+                <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  A Synapse reviewer compares this photo with your document during approval.
+                </p>
+              ) : null}
             </div>
 
             {error && <p className="text-sm" style={{ color: '#EF4444' }}>{error}</p>}

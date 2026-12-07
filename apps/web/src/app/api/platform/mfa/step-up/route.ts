@@ -30,8 +30,8 @@ export async function POST(request: Request) {
 
   const result = await verifyStepUpMfa(admin.profile.id, admin.profile.sessionId, code)
   if (!result.ok) {
-    const status = result.code === "NOT_ENROLLED" ? 409 : result.code.endsWith("FAILED") ? 503 : 401
-    return NextResponse.json({ code: result.code, error: result.code === "NOT_ENROLLED" ? "No verified authenticator enrolled" : "Incorrect code" }, { status })
+    const status = result.code === "NOT_ENROLLED" ? 409 : result.code === "TOO_MANY_ATTEMPTS" ? 429 : result.code.endsWith("FAILED") ? 503 : 401
+    return NextResponse.json({ code: result.code, error: result.code === "NOT_ENROLLED" ? "No verified authenticator enrolled" : result.code === "TOO_MANY_ATTEMPTS" ? "Too many wrong codes. Wait 15 minutes and try again." : "Incorrect code" }, { status })
   }
 
   return NextResponse.json({ ok: true })

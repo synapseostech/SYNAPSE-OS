@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
+import { safeInternalPath } from "@synapse/auth/redirects"
 
 type Step = "loading" | "setup" | "verify"
 type AuthMode = "custom" | "supabase" | null
@@ -14,7 +15,7 @@ function totpQrUrl(uri: string): string {
 function TwoFactorContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const next = searchParams.get("next") || "/portal/dashboard"
+  const next = safeInternalPath(searchParams.get("next"), "/portal/dashboard")
   const supabase = useMemo(() => createClient(), [])
 
   const [authMode, setAuthMode] = useState<AuthMode>(null)

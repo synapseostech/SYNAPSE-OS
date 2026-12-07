@@ -20,7 +20,8 @@
     "./password":   "./src/password.ts",
     "./redirects":  "./src/redirects.ts",
     "./tenant-guard": "./src/tenant-guard.server.ts",
-    "./mobile-push": "./src/mobile-push.ts"
+    "./mobile-push": "./src/mobile-push.ts",
+    "./attempt-limit": "./src/attempt-limit.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0"

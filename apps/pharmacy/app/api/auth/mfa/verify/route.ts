@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { guardTotpAttempt, attemptRefusal } from '@synapse/auth/attempt-limit'
 import { cookies } from 'next/headers'
 import { supabaseAdmin } from '@synapse/db/admin'
 import { verifyTotp } from '@synapse/auth'
@@ -32,8 +33,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'No verified authenticator found. Set up MFA first.' }, { status: 404 })
   }
 
-  const valid = await verifyTotp(enrollment.secret as string, code)
-  if (!valid) {
+  // Five wrong codes per user per 15 minutes, shared across instances.
+  const attempt = await guardTotpAttempt(user.id, () => verifyTotp(enrollment.secret as string, code), (ok) => ok)
+  if (attempt.locked) {
+    const refusal = attemptRefusal(attempt.locked)
+    return NextResponse.json(refusal.body, { status: refusal.status, headers: refusal.headers })
+  }
+  if (!attempt.result) {
     return NextResponse.json({ error: 'Incorrect code. Check your authenticator app.' }, { status: 401 })
   }
 

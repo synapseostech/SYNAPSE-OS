@@ -1,8 +1,11 @@
+import { throttlePublic } from '@/lib/public-throttle'
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '../../../../lib/supabase/server'
+import { createServiceClient } from '../../../../lib/supabase/server'
 import { sendWaitlistEmail, resend, NOTIFY_EMAILS, FROM_EMAIL, FROM_NAME, brandedEmail } from '../../../../lib/resend'
 
 export async function POST(req: NextRequest) {
+  const throttled = await throttlePublic(req, 'apk-waitlist', { perIp: { limit: 5, windowSeconds: 60 * 60 } })
+  if (throttled) return throttled
   const { email } = await req.json()
 
   if (!email || !email.includes('@')) {
@@ -10,7 +13,7 @@ export async function POST(req: NextRequest) {
   }
 
   const clean = email.toLowerCase().trim()
-  const supabase = await createClient()
+  const supabase = createServiceClient()
 
   const { error } = await (supabase as any).from('apk_waitlist').upsert(
     { email: clean, source: 'download_page' },

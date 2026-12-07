@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   profile: null as Record<string, unknown> | null,
   send: vi.fn(),
+  throttled: null as Response | null,
+}))
+
+vi.mock('@/lib/public-throttle', () => ({
+  throttlePublic: vi.fn(async () => mocks.throttled),
 }))
 
 vi.mock('@/lib/auth/password-reset.server', () => ({
@@ -34,6 +39,7 @@ async function request(email: string) {
 describe('password reset request: neutral responses', () => {
   beforeEach(() => {
     mocks.profile = null
+    mocks.throttled = null
     mocks.send.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
   })
@@ -59,5 +65,14 @@ describe('password reset request: neutral responses', () => {
     const unknown = await request('nobody@example.test')
     expect(existing).toEqual(unknown)
     expect(existing.status).toBe(200)
+  })
+
+  it('refuses before looking anything up once a caller is over the limit', async () => {
+    const { NextResponse } = await import('next/server')
+    mocks.profile = { id: 'u1', email: 'user@example.test', full_name: 'User' }
+    mocks.throttled = NextResponse.json({ code: 'TOO_MANY_ATTEMPTS' }, { status: 429 })
+    const res = await request('user@example.test')
+    expect(res.status).toBe(429)
+    expect(mocks.send).not.toHaveBeenCalled()
   })
 })
