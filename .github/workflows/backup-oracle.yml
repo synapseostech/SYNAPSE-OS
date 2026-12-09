@@ -156,11 +156,14 @@ jobs:
           fi
           # Retention: daily copies for KEEP_DAILY_DAYS, monthly for KEEP_MONTHLY.
           cutoff="$(date -u -d "-${KEEP_DAILY_DAYS} days" +%Y-%m-%d)"
-          s3 ls "s3://$OCI_BUCKET/daily/" | awk '{print $4}' | while read -r name; do
+          # `aws s3 ls` exits 1 on an empty prefix (monthly/ until the 1st),
+          # which pipefail would turn into a failed backup.
+          names() { { s3 ls "s3://$OCI_BUCKET/$1/" || true; } | awk '{print $4}'; }
+          names daily | while read -r name; do
             d="$(echo "$name" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' || true)"
             if [ -n "$d" ] && [[ "$d" < "$cutoff" ]]; then s3 rm "s3://$OCI_BUCKET/daily/$name"; fi
           done
-          s3 ls "s3://$OCI_BUCKET/monthly/" | awk '{print $4}' | grep '\.gpg$' | sort | head -n -"$KEEP_MONTHLY" | while read -r name; do
+          names monthly | { grep '\.gpg$' || true; } | sort | head -n -"$KEEP_MONTHLY" | while read -r name; do
             s3 rm "s3://$OCI_BUCKET/monthly/$name"; s3 rm "s3://$OCI_BUCKET/monthly/${name%.tar.gz.gpg}.sha256" || true
           done
           s3 ls "s3://$OCI_BUCKET/daily/" | tail -3
