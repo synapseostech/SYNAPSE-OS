@@ -9,15 +9,12 @@
 
 import { gunzipSync, gzipSync } from "node:zlib"
 import { PHARMACY_IMPORT_BUCKET } from "@/lib/pharmacy-storage"
+import { TALLY_SOURCE_LIMIT } from "./limits"
 
 export const TALLY_BUCKET = PHARMACY_IMPORT_BUCKET
 
-/**
- * One source file's ceiling. The parser in @synapse/db caps a document at the
- * same size and the bucket enforces it on every signed upload, so the three
- * must move together or a file passes one gate and fails the next.
- */
-export const TALLY_SOURCE_LIMIT = 50 * 1024 * 1024
+export { TALLY_SOURCE_LIMIT }
+
 /**
  * One plan artifact's ceiling, under the bucket's per-file limit above. The
  * replay target carries a reconciliation row per item and account and a cost

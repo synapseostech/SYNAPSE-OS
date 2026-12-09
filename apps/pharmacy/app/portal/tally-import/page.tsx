@@ -30,7 +30,7 @@ import { isIsoDay, kindFromFileName, periodFromFileName } from "@/lib/tally/file
 import type { TallyPlaybackIndex } from "@/lib/tally/types"
 import { REPLAY_REASON_MAX, REPLAY_REASON_MIN } from "@/lib/tally/replay-gate"
 import { preflightAllowsApply } from "@/lib/tally/apply-readiness"
-import { TALLY_SOURCE_LIMIT } from "@/lib/tally/storage"
+import { TALLY_SOURCE_LIMIT } from "@/lib/tally/limits"
 import { alreadyStaged, fetchRetrying, isNetworkFailure } from "@/lib/tally/upload-retry"
 import { holdIdleLogout } from "@/hooks/use-idle-logout"
 import { cutoverBlockReason, track } from "@/lib/telemetry/events"
