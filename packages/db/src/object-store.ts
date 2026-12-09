@@ -162,26 +162,52 @@ function decodeXml(value: string): string {
     .replace(/&amp;/g, '&')
 }
 
+/** Every `<tag>…</tag>` body in `xml`, by linear scanning (no backtracking regex). */
+function tagBodies(xml: string, tag: string): string[] {
+  const open = `<${tag}>`
+  const close = `</${tag}>`
+  const out: string[] = []
+  let from = 0
+  for (;;) {
+    const a = xml.indexOf(open, from)
+    if (a < 0) return out
+    const b = xml.indexOf(close, a + open.length)
+    if (b < 0) return out
+    out.push(xml.slice(a + open.length, b))
+    from = b + close.length
+  }
+}
+
+function firstTag(xml: string, tag: string): string | undefined {
+  return tagBodies(xml, tag)[0]
+}
+
 /** Reads one ListObjectsV2 page. Exported for tests. */
 export function parseListPage(xml: string): { objects: StoredObject[]; next: string | null } {
   const objects: StoredObject[] = []
-  for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
-    const body = m[1] ?? ''
-    const key = /<Key>([\s\S]*?)<\/Key>/.exec(body)?.[1]
+  for (const body of tagBodies(xml, 'Contents')) {
+    const key = firstTag(body, 'Key')
     if (!key) continue
+    const size = Number(firstTag(body, 'Size') ?? 0)
     objects.push({
       key: decodeXml(key),
-      size: Number(/<Size>(\d+)<\/Size>/.exec(body)?.[1] ?? 0),
-      lastModified: /<LastModified>([^<]+)<\/LastModified>/.exec(body)?.[1] ?? '',
+      size: Number.isFinite(size) ? size : 0,
+      lastModified: firstTag(body, 'LastModified') ?? '',
     })
   }
-  const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml)
-  const token = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)?.[1]
+  const truncated = firstTag(xml, 'IsTruncated') === 'true'
+  const token = firstTag(xml, 'NextContinuationToken')
   return { objects, next: truncated && token ? decodeXml(token) : null }
 }
 
+function trimTrailingSlashes(value: string): string {
+  let end = value.length
+  while (end > 0 && value[end - 1] === '/') end -= 1
+  return value.slice(0, end)
+}
+
 export function createObjectStore(config: ObjectStoreConfig, fetchImpl: typeof fetch = fetch): ObjectStore {
-  const endpoint = config.endpoint.replace(/\/+$/, '')
+  const endpoint = trimTrailingSlashes(config.endpoint)
   const creds: Credentials = {
     accessKeyId: config.accessKeyId,
     secretAccessKey: config.secretAccessKey,
