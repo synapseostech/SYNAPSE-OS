@@ -33,6 +33,8 @@ env:
   OCI_NAMESPACE: axgxykpy7bj9
   OCI_REGION: af-johannesburg-1
   OCI_BUCKET: synapse-backups
+  # Production's Postgres major version (select version()). Keep in step.
+  PG_MAJOR: '17'
   KEEP_DAILY_DAYS: '30'
   KEEP_MONTHLY: '12'
   # OCI's S3 API rejects the newer default checksum headers of AWS CLI v2.
@@ -82,10 +84,23 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           set -euo pipefail
-          mkdir -p out/db
-          supabase db dump --db-url "$SUPABASE_DB_URL" -f out/db/roles.sql --role-only
-          supabase db dump --db-url "$SUPABASE_DB_URL" -f out/db/schema.sql
-          supabase db dump --db-url "$SUPABASE_DB_URL" -f out/db/data.sql --data-only --use-copy
+          # GitHub runners have no IPv6, and Supabase's direct host
+          # (db.<ref>.supabase.co) is IPv6-only. The session pooler works.
+          case "$SUPABASE_DB_URL" in
+            *@db.*.supabase.co*)
+              echo "::error::SUPABASE_DB_URL is the direct connection (IPv6 only). Use Connect > Session pooler (port 5432)."
+              exit 1 ;;
+          esac
+          # pg_dump refuses a newer server. Production runs Postgres 17 while
+          # supabase/config.toml stays on 15 for local development, so the
+          # dump reads its version from a config of its own.
+          cfg="$RUNNER_TEMP/dump-config"
+          mkdir -p "$cfg/supabase" out/db
+          printf 'project_id = "backup"\n\n[db]\nmajor_version = %s\n' "$PG_MAJOR" > "$cfg/supabase/config.toml"
+          dump() { supabase db dump --workdir "$cfg" --db-url "$SUPABASE_DB_URL" "$@"; }
+          dump -f "$PWD/out/db/roles.sql" --role-only
+          dump -f "$PWD/out/db/schema.sql"
+          dump -f "$PWD/out/db/data.sql" --data-only --use-copy
           ls -la out/db
 
       - name: Check the dump is complete
