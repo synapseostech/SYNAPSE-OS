@@ -1,0 +1,151 @@
+name: Nightly backup to Oracle
+
+# Off-site, encrypted copy of the production database and Storage files in
+# Oracle Cloud Object Storage (Johannesburg). It is the restore point if
+# Supabase is lost, and the starting copy for the Oracle migration
+# (docs/infra/ORACLE_MIGRATION.md).
+#
+# The database is dumped the way Supabase documents for moving to a
+# self-hosted instance: roles, schema and data as three files.
+# Everything is encrypted with BACKUP_PASSPHRASE before it leaves the runner.
+#
+# Secrets (repository):
+#   SUPABASE_DB_URL            session-pooler connection string (port 5432)
+#   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY   already set; used for Storage
+#   OCI_S3_ACCESS_KEY_ID, OCI_S3_SECRET_ACCESS_KEY   Oracle "customer secret key"
+#   BACKUP_PASSPHRASE          long random string; keep a copy outside GitHub
+#
+# Until all of them are set the job reports "not configured" and succeeds.
+
+on:
+  schedule:
+    - cron: '0 0 * * *' # 00:00 UTC = 02:00 Johannesburg / 03:00 Kampala
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-oracle
+  cancel-in-progress: false
+
+env:
+  OCI_NAMESPACE: axgxykpy7bj9
+  OCI_REGION: af-johannesburg-1
+  OCI_BUCKET: synapse-backups
+  KEEP_DAILY_DAYS: '30'
+  KEEP_MONTHLY: '12'
+  # OCI's S3 API rejects the newer default checksum headers of AWS CLI v2.
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check configuration
+        id: config
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SB_URL: ${{ secrets.SUPABASE_URL }}
+          SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          AK: ${{ secrets.OCI_S3_ACCESS_KEY_ID }}
+          SK: ${{ secrets.OCI_S3_SECRET_ACCESS_KEY }}
+          PP: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          missing=""
+          for v in DB_URL SB_URL SB_KEY AK SK PP; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then
+            echo "::notice::Oracle backup not configured (missing:$missing). See docs/infra/ORACLE_MIGRATION.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.ready == 'true'
+
+      - uses: supabase/setup-cli@v1
+        if: steps.config.outputs.ready == 'true'
+        with:
+          version: 2.107.0
+
+      - uses: actions/setup-node@v4
+        if: steps.config.outputs.ready == 'true'
+        with:
+          node-version: '22'
+
+      - name: Dump database (roles, schema, data)
+        if: steps.config.outputs.ready == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/db
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f out/db/roles.sql --role-only
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f out/db/schema.sql
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f out/db/data.sql --data-only --use-copy
+          ls -la out/db
+
+      - name: Check the dump is complete
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          # A dump that silently lost tables must fail loudly, not be kept.
+          for t in 'public.tenants' 'public.patients' 'public.profiles' 'auth.users'; do
+            grep -q "COPY \"\?${t%%.*}\"\?\.\"\?${t#*.}\"\?" out/db/data.sql || { echo "data.sql has no COPY for $t"; exit 1; }
+          done
+          grep -q 'CREATE TABLE' out/db/schema.sql
+          [ "$(stat -c %s out/db/data.sql)" -gt 100000 ] || { echo "data.sql is suspiciously small"; exit 1; }
+
+      - name: Export Storage files
+        if: steps.config.outputs.ready == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/backup/export-storage.mjs out/storage
+
+      - name: Encrypt
+        if: steps.config.outputs.ready == 'true'
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y-%m-%d)"
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          tar -C out -czf "synapse-$stamp.tar.gz" db storage
+          sha256sum "synapse-$stamp.tar.gz" | cut -d' ' -f1 > "synapse-$stamp.sha256"
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+            -o "synapse-$stamp.tar.gz.gpg" "synapse-$stamp.tar.gz" 3<<<"$BACKUP_PASSPHRASE"
+          # Prove the encrypted file opens with the passphrase before uploading it.
+          gpg --batch --pinentry-mode loopback --passphrase-fd 3 -d "synapse-$stamp.tar.gz.gpg" 3<<<"$BACKUP_PASSPHRASE" | sha256sum | cut -d' ' -f1 | diff - "synapse-$stamp.sha256"
+          rm -rf out "synapse-$stamp.tar.gz"
+          ls -la synapse-*
+
+      - name: Upload to Oracle Object Storage
+        if: steps.config.outputs.ready == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ env.OCI_REGION }}
+        run: |
+          set -euo pipefail
+          ep="https://${OCI_NAMESPACE}.compat.objectstorage.${OCI_REGION}.oraclecloud.com"
+          s3() { aws --endpoint-url "$ep" s3 "$@"; }
+          s3 cp "synapse-$STAMP.tar.gz.gpg" "s3://$OCI_BUCKET/daily/synapse-$STAMP.tar.gz.gpg"
+          s3 cp "synapse-$STAMP.sha256" "s3://$OCI_BUCKET/daily/synapse-$STAMP.sha256"
+          if [ "$(date -u +%d)" = "01" ]; then
+            s3 cp "synapse-$STAMP.tar.gz.gpg" "s3://$OCI_BUCKET/monthly/synapse-$STAMP.tar.gz.gpg"
+            s3 cp "synapse-$STAMP.sha256" "s3://$OCI_BUCKET/monthly/synapse-$STAMP.sha256"
+          fi
+          # Retention: daily copies for KEEP_DAILY_DAYS, monthly for KEEP_MONTHLY.
+          cutoff="$(date -u -d "-${KEEP_DAILY_DAYS} days" +%Y-%m-%d)"
+          s3 ls "s3://$OCI_BUCKET/daily/" | awk '{print $4}' | while read -r name; do
+            d="$(echo "$name" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' || true)"
+            if [ -n "$d" ] && [[ "$d" < "$cutoff" ]]; then s3 rm "s3://$OCI_BUCKET/daily/$name"; fi
+          done
+          s3 ls "s3://$OCI_BUCKET/monthly/" | awk '{print $4}' | grep '\.gpg$' | sort | head -n -"$KEEP_MONTHLY" | while read -r name; do
+            s3 rm "s3://$OCI_BUCKET/monthly/$name"; s3 rm "s3://$OCI_BUCKET/monthly/${name%.tar.gz.gpg}.sha256" || true
+          done
+          s3 ls "s3://$OCI_BUCKET/daily/" | tail -3
