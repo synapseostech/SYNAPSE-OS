@@ -1,7 +1,9 @@
 import 'server-only'
 
 import { supabaseAdmin } from '@synapse/db/admin'
-import { retentionAction, type ImportStorageRow, type RetentionAction } from './import-retention'
+import { importObjectStoreFromEnv } from '@synapse/db/object-store'
+import type { StoredObject } from '@synapse/db/object-store'
+import { groupImportObjects, retentionAction, type ImportStorageRow, type RetentionAction } from './import-retention'
 
 export const IMPORT_BUCKET = 'pharmacy-imports'
 const REMOVE_BATCH = 100
@@ -24,11 +26,66 @@ type RpcRow = {
   source_bytes: number | string
 }
 
-/** Import files per session, largest first. Null when the migration is not applied. */
+/** Adds the imports kept in Oracle Object Storage to the Supabase rows. */
+async function withOracleRows(rows: ImportStorageRow[]): Promise<ImportStorageRow[]> {
+  const store = importObjectStoreFromEnv()
+  if (!store) return rows
+  let objects: StoredObject[]
+  try {
+    objects = await store.list('tenants/')
+  } catch {
+    return rows
+  }
+  const groups = groupImportObjects(objects)
+  if (groups.size === 0) return rows
+  const byKey = new Map(rows.map((r) => [`${r.tenantId}/${r.sessionId}`, r]))
+  const missing = [...groups.values()].filter((g) => !byKey.has(`${g.tenantId}/${g.sessionId}`))
+  const sessions = new Map<string, { status: string | null; created_at: string | null; completed_at: string | null; files_purged_at: string | null; tenant_id: string }>()
+  const names = new Map<string, string | null>()
+  if (missing.length > 0) {
+    const { data } = await db()
+      .from('pharmacy_import_sessions')
+      .select('id, tenant_id, status, created_at, completed_at, files_purged_at')
+      .in('id', missing.map((g) => g.sessionId))
+    for (const s of (data ?? []) as Array<{ id: string; tenant_id: string; status: string | null; created_at: string | null; completed_at: string | null; files_purged_at: string | null }>) sessions.set(s.id, s)
+    const { data: tenants } = await db().from('tenants').select('id, name').in('id', [...new Set(missing.map((g) => g.tenantId))])
+    for (const t of (tenants ?? []) as Array<{ id: string; name: string | null }>) names.set(t.id, t.name)
+  }
+  for (const g of groups.values()) {
+    const existing = byKey.get(`${g.tenantId}/${g.sessionId}`)
+    if (existing) {
+      existing.files += g.files
+      existing.bytes += g.bytes
+      existing.sourceFiles += g.sourceFiles
+      existing.sourceBytes += g.sourceBytes
+      if (g.firstFileAt && g.firstFileAt < existing.firstFileAt) existing.firstFileAt = g.firstFileAt
+      continue
+    }
+    const s = sessions.get(g.sessionId)
+    const owned = s && s.tenant_id === g.tenantId ? s : null
+    rows.push({
+      tenantId: g.tenantId,
+      sessionId: g.sessionId,
+      tenantName: names.get(g.tenantId) ?? null,
+      status: owned?.status ?? null,
+      createdAt: owned?.created_at ?? null,
+      completedAt: owned?.completed_at ?? null,
+      filesPurgedAt: owned?.files_purged_at ?? null,
+      firstFileAt: g.firstFileAt,
+      files: g.files,
+      bytes: g.bytes,
+      sourceFiles: g.sourceFiles,
+      sourceBytes: g.sourceBytes,
+    })
+  }
+  return rows.sort((a, b) => b.bytes - a.bytes)
+}
+
+/** Import files per session (Supabase and Oracle), largest first. Null when the migration is not applied. */
 export async function loadImportStorage(): Promise<ImportStorageRow[] | null> {
   const { data, error } = await db().rpc('platform_import_storage')
   if (error) return null
-  return ((data ?? []) as RpcRow[]).map((r) => ({
+  return withOracleRows(((data ?? []) as RpcRow[]).map((r) => ({
     tenantId: r.tenant_id,
     sessionId: r.session_id,
     tenantName: r.tenant_name,
@@ -41,7 +98,7 @@ export async function loadImportStorage(): Promise<ImportStorageRow[] | null> {
     bytes: Number(r.bytes),
     sourceFiles: Number(r.source_files),
     sourceBytes: Number(r.source_bytes),
-  }))
+  })))
 }
 
 export type PurgeResult = { removed: number; failed: boolean }
@@ -66,6 +123,18 @@ export async function purgeImportFiles(tenantId: string, sessionId: string, sour
     const { error: removeError } = await bucket.remove(batch)
     if (removeError) return { removed, failed: true }
     removed += batch.length
+  }
+  const store = importObjectStoreFromEnv()
+  if (store) {
+    try {
+      const objects = await store.list(`tenants/${tenantId}/imports/${sessionId}/`)
+      const keys = objects.map((o) => o.key).filter((k) => !sourcesOnly || !k.endsWith('.json'))
+      const failed = await store.remove(keys)
+      removed += keys.length - failed
+      if (failed) return { removed, failed: true }
+    } catch {
+      return { removed, failed: true }
+    }
   }
   if (!sourcesOnly) {
     await db()

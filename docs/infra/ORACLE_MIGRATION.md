@@ -83,6 +83,27 @@ psql "$TARGET_DB_URL" -c 'SET session_replication_role = replica' -f db/data.sql
 
 Do a practice restore once a month into a scratch database (Phase 2 machine).
 
+### Phase 1b: import files on Oracle (now)
+
+Supabase's free tier allows 1 GB of Storage, and Tally import files alone passed it. New import files now go to Oracle Object Storage, bucket `synapse-imports` (private, free up to 20 GB), when the apps have these environment variables:
+
+| Variable | Value |
+|---|---|
+| `OCI_S3_ENDPOINT` | `https://axgxykpy7bj9.compat.objectstorage.af-johannesburg-1.oraclecloud.com` |
+| `OCI_S3_REGION` | `af-johannesburg-1` |
+| `OCI_S3_ACCESS_KEY_ID` | the customer secret key's access key (same as the GitHub secret) |
+| `OCI_S3_SECRET_ACCESS_KEY` | its secret (same as the GitHub secret) |
+| `OCI_IMPORTS_BUCKET` | `synapse-imports` (optional; this is the default) |
+
+Set them on **both** Vercel projects (pharmacy and web), Production and Preview. Without them nothing changes: files stay in Supabase.
+
+- The browser uploads straight to Oracle with a presigned URL (Oracle allows cross-origin PUTs), so large exports still skip Vercel's 4.5 MB body limit.
+- Reads try Oracle first and fall back to Supabase, so imports started before the switch keep working.
+- Deletes (stock sheet removal, pharmacy reset, retention sweep) clear both.
+- The platform storage panel and the nightly retention job count files in both.
+
+Moving the existing files: Actions → **Move import files to Oracle** → Run. It first round-trips a test file (including a browser-style upload), copies everything, checks each copy's size, and only deletes the Supabase originals when "Delete the Supabase originals" is ticked. Re-running skips files already copied.
+
 ### Phase 2: a test copy on Oracle
 
 1. Upgrade the Oracle account to **Pay As You Go**. Always Free resources stay free, but A1 capacity is far easier to get and idle machines are not reclaimed. Set a budget alert at $1.

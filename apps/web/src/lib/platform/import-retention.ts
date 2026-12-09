@@ -62,3 +62,28 @@ export function describeRetention(row: ImportStorageRow, now: Date): string {
   const left = Math.max(0, Math.ceil(UNFINISHED_KEEP_DAYS - ageDays(row.createdAt ?? row.firstFileAt, now)))
   return `Not finished; removed in ${left} day${left === 1 ? '' : 's'}`
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** Groups Oracle objects (tenants/<t>/imports/<s>/...) per import. Pure, so it is tested without Storage. */
+export function groupImportObjects(objects: Array<{ key: string; size: number; lastModified: string }>): Map<string, { tenantId: string; sessionId: string; firstFileAt: string; files: number; bytes: number; sourceFiles: number; sourceBytes: number }> {
+  const groups = new Map<string, { tenantId: string; sessionId: string; firstFileAt: string; files: number; bytes: number; sourceFiles: number; sourceBytes: number }>()
+  for (const o of objects) {
+    const parts = o.key.split('/')
+    if (parts[0] !== 'tenants' || parts[2] !== 'imports' || parts.length < 5) continue
+    const tenantId = parts[1] ?? ''
+    const sessionId = parts[3] ?? ''
+    if (!UUID.test(tenantId) || !UUID.test(sessionId)) continue
+    const key = `${tenantId}/${sessionId}`
+    const g = groups.get(key) ?? { tenantId, sessionId, firstFileAt: o.lastModified, files: 0, bytes: 0, sourceFiles: 0, sourceBytes: 0 }
+    g.files += 1
+    g.bytes += o.size
+    if (!o.key.endsWith('.json')) {
+      g.sourceFiles += 1
+      g.sourceBytes += o.size
+    }
+    if (o.lastModified && (!g.firstFileAt || o.lastModified < g.firstFileAt)) g.firstFileAt = o.lastModified
+    groups.set(key, g)
+  }
+  return groups
+}
