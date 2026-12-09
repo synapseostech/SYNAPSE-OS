@@ -6,6 +6,19 @@ import Link from "next/link";
 import { getCurrentUser } from "../../../lib/auth/getCurrentUser";
 import { SkipLink, SynapseThemeToggle } from "@synapse/ui";
 import { facilityClinicalNav } from "../../../lib/production-navigation";
+import { isHospitalModuleActive } from "../../../lib/hospital-shared";
+
+/** Programme links show only where the facility has the module switched on. */
+const PROGRAMME_MODULE: Record<string, string> = {
+  "HIV / ART": "hiv_art",
+  "Mental health": "mental_health",
+  Community: "community_health",
+};
+const PROGRAMME_ROLES: Record<string, string[]> = {
+  "HIV / ART": ["doctor", "clinical_officer", "nurse", "art_clinician", "hiv_counselor"],
+  "Mental health": ["doctor", "clinical_officer", "nurse", "psychiatrist", "social_worker", "hiv_counselor"],
+  Community: ["doctor", "clinical_officer", "nurse", "chw", "social_worker", "hiv_counselor", "art_clinician"],
+};
 
 const CLINICAL_LINKS = (slug: string) =>
   facilityClinicalNav(slug)
@@ -34,7 +47,16 @@ export default async function PortalLayout({
     redirect(`/os/${encodeURIComponent(slug)}/login?error=facility-access`);
   }
   const role = user?.role;
+  const programmeOn = Object.fromEntries(
+    await Promise.all(
+      Object.entries(PROGRAMME_MODULE).map(async ([label, key]) => [label, await isHospitalModuleActive(tenant.hospitalId, key).catch(() => false)] as const),
+    ),
+  );
   const visibleClinical = clinical.filter(({ label }) => {
+    if (label in PROGRAMME_MODULE) {
+      if (!programmeOn[label]) return false;
+      return !role || ["hospital_admin", "platform_admin", "facility_admin"].includes(role) || (PROGRAMME_ROLES[label] ?? []).includes(role);
+    }
     if (!role || role === "hospital_admin" || role === "platform_admin") return true;
     if (role === "receptionist") return ["My Work", "Referrals"].includes(label);
     if (role === "nurse") return ["OPD queue", "Nursing", "Admissions", "My Work"].includes(label);

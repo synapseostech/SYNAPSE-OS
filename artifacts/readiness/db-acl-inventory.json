@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-08T16:07:53.647Z",
-  "security_definer_count": 115,
+  "generated_at": "2026-12-09T17:46:19.778Z",
+  "security_definer_count": 119,
   "public_or_anon_execute_grants": [],
   "unexpected_public_execute": [],
   "possible_implicit_public_exec": [
@@ -584,6 +584,22 @@
     {
       "file": "20261206100000_admin_control_plane.sql",
       "fn": "public.platform_db_facts"
+    },
+    {
+      "file": "20261209100000_hiv_mental_community_programmes.sql",
+      "fn": "public.hiv_art_visit_apply"
+    },
+    {
+      "file": "20261209100000_hiv_mental_community_programmes.sql",
+      "fn": "public.mental_health_assessment_score"
+    },
+    {
+      "file": "20261209100000_hiv_mental_community_programmes.sql",
+      "fn": "public.programme_tracing_outcome_apply"
+    },
+    {
+      "file": "20261209100000_hiv_mental_community_programmes.sql",
+      "fn": "public.chw_visit_counts_attempt"
     }
   ]
 }

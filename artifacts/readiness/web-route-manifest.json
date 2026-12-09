@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-08T16:08:09.074Z",
+  "generated_at": "2026-12-09T17:46:28.125Z",
   "routes": [
     {
       "route": "/",
@@ -887,6 +887,11 @@
       "classification": "ACTIVE"
     },
     {
+      "route": "/os/[slug]/community",
+      "source_file": "apps/web/src/app/os/[slug]/community/page.tsx",
+      "classification": "ACTIVE"
+    },
+    {
       "route": "/os/[slug]/dashboard",
       "source_file": "apps/web/src/app/os/[slug]/dashboard/page.tsx",
       "classification": "REDIRECT"
@@ -897,8 +902,18 @@
       "classification": "ACTIVE"
     },
     {
+      "route": "/os/[slug]/hiv",
+      "source_file": "apps/web/src/app/os/[slug]/hiv/page.tsx",
+      "classification": "ACTIVE"
+    },
+    {
       "route": "/os/[slug]/login",
       "source_file": "apps/web/src/app/os/[slug]/login/page.tsx",
+      "classification": "ACTIVE"
+    },
+    {
+      "route": "/os/[slug]/mental-health",
+      "source_file": "apps/web/src/app/os/[slug]/mental-health/page.tsx",
       "classification": "ACTIVE"
     },
     {
