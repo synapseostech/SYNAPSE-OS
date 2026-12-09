@@ -8,14 +8,15 @@ import {
   readTallyReplayTarget,
   writeTallyPlan,
 } from "./plan"
-import type { TallyStorageClient } from "./storage"
+import { decodeTallyJsonBytes, type TallyStorageClient } from "./storage"
 
 const TENANT = "11111111-1111-1111-1111-111111111111"
 const SESSION = "22222222-2222-2222-2222-222222222222"
 
-/** An in-memory bucket: objects are stored as the JSON text that was written. */
+/** An in-memory bucket: `objects` holds the decoded JSON text; `raw` the stored bytes. */
 function memoryStorage() {
   const objects = new Map<string, string>()
+  const raw = new Map<string, Uint8Array>()
   const client: TallyStorageClient = {
     storage: {
       getBucket: async () => ({ data: {}, error: null }),
@@ -23,25 +24,22 @@ function memoryStorage() {
       from: (bucket) => ({
         createSignedUploadUrl: async () => ({ data: null, error: { message: "unused" } }),
         download: async (path) => {
-          const text = objects.get(`${bucket}/${path}`)
-          return text === undefined
+          const bytes = raw.get(`${bucket}/${path}`)
+          return bytes === undefined
             ? { data: null, error: { message: "not found" } }
-            : { data: new Blob([text], { type: "application/json" }), error: null }
+            : { data: new Blob([bytes], { type: "application/json" }), error: null }
         },
         upload: async (path, body) => {
-          objects.set(
-            `${bucket}/${path}`,
-            typeof body === "string"
-              ? body
-              : new TextDecoder().decode(body instanceof Uint8Array ? body : new Uint8Array(body)),
-          )
+          const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body instanceof Uint8Array ? body : new Uint8Array(body)
+          raw.set(`${bucket}/${path}`, bytes)
+          objects.set(`${bucket}/${path}`, decodeTallyJsonBytes(bytes))
           return { data: {}, error: null }
         },
         remove: async () => ({ data: {}, error: null }),
       }),
     },
   }
-  return { client, objects }
+  return { client, objects, raw }
 }
 
 function truncatedPlan(): TallyCutoverPlan {
@@ -491,5 +489,21 @@ describe("tally playback persistence", () => {
 
     expect(summary.playback).toBeUndefined()
     expect(await readTallyPlaybackChunk(client, TENANT, SESSION, 0)).toBeNull()
+  })
+})
+
+describe("plan files are compressed", () => {
+  it("stores gzip and still reads plain JSON written before compression", async () => {
+    const { writeTallyJson, readTallyJson } = await import("./storage")
+    const { client, raw } = memoryStorage()
+    const value = { lines: Array.from({ length: 500 }, (_, i) => ({ item: "PARACETAMOL 500MG", qty: i })) }
+    await writeTallyJson(client, "tenants/t1/imports/s1/plan-chunk-000.json", value)
+    const stored = raw.get("pharmacy-imports/tenants/t1/imports/s1/plan-chunk-000.json")!
+    expect([stored[0], stored[1]]).toEqual([0x1f, 0x8b])
+    expect(stored.length).toBeLessThan(JSON.stringify(value).length / 5)
+    expect(await readTallyJson(client, "tenants/t1/imports/s1/plan-chunk-000.json")).toEqual(value)
+
+    raw.set("pharmacy-imports/old.json", new TextEncoder().encode('{"legacy":true}'))
+    expect(await readTallyJson(client, "old.json")).toEqual({ legacy: true })
   })
 })

@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-09T17:46:19.778Z",
-  "security_definer_count": 119,
+  "generated_at": "2026-12-09T22:42:16.917Z",
+  "security_definer_count": 121,
   "public_or_anon_execute_grants": [],
   "unexpected_public_execute": [],
   "possible_implicit_public_exec": [
@@ -600,6 +600,14 @@
     {
       "file": "20261209100000_hiv_mental_community_programmes.sql",
       "fn": "public.chw_visit_counts_attempt"
+    },
+    {
+      "file": "20261210100000_import_storage_retention.sql",
+      "fn": "public.platform_import_storage"
+    },
+    {
+      "file": "20261210100000_import_storage_retention.sql",
+      "fn": "public.platform_import_objects"
     }
   ]
 }
