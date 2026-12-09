@@ -49,7 +49,7 @@ export async function POST(
 
   const { data: session, error } = await db()
     .from("pharmacy_import_sessions")
-    .select("id, status, source_system, ai_mapping")
+    .select("id, status, source_system, ai_mapping, files_purged_at")
     .eq("id", id)
     .eq("tenant_id", tenantId)
     .maybeSingle()
@@ -65,6 +65,16 @@ export async function POST(
       alreadyReversed: true,
       reversedAt: mapping.reversedAt,
     })
+  }
+
+  if (session.files_purged_at) {
+    return NextResponse.json(
+      {
+        error: "This import's working files were removed after the retention period, so it can no longer be rolled back. The stock and sales it imported are unchanged.",
+        code: "TALLY_FILES_REMOVED",
+      },
+      { status: 410 },
+    )
   }
 
   if (session.status !== "complete") {

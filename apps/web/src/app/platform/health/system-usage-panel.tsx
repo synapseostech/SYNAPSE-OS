@@ -11,6 +11,9 @@ import {
   type UsageLevel,
 } from "@/lib/platform/system-usage.server";
 import { formatDateTime } from "../_lib/platform-data";
+import { loadImportStorage } from "@/lib/platform/import-storage.server";
+import { describeRetention } from "@/lib/platform/import-retention";
+import { ImportFilesPanel } from "./import-files-panel";
 
 const LEVEL_BAR: Record<UsageLevel, string> = { ok: "bg-emerald-500", warn: "bg-amber-400", over: "bg-red-500" };
 const LEVEL_TEXT: Record<UsageLevel, string> = { ok: "text-emerald-300", warn: "text-amber-300", over: "text-red-300" };
@@ -35,13 +38,26 @@ function Meter({ label, used, limit, usedText, limitText, note }: { label: strin
 }
 
 export async function SystemUsagePanel() {
-  const [usage, slow, projects, errors, apk] = await Promise.all([
+  const [usage, slow, projects, errors, apk, imports] = await Promise.all([
     loadSystemUsage(),
     loadSlowQueries(8),
     loadActiveProjects(),
     loadRecentErrors(),
     loadApkReleases(5),
+    loadImportStorage(),
   ]);
+  const now = new Date();
+  const importRows = (imports ?? []).map((r) => ({
+    tenantId: r.tenantId,
+    sessionId: r.sessionId,
+    facility: r.tenantName ?? "Unknown facility",
+    status: r.status ?? "no import record",
+    files: r.files,
+    sizeText: formatBytes(r.bytes),
+    retention: describeRetention(r, now),
+    purged: Boolean(r.filesPurgedAt),
+  }));
+  const importTotal = (imports ?? []).reduce((sum, r) => sum + r.bytes, 0);
   const latest = apk?.releases[0] ?? null;
   const topBucket = usage?.storage[0];
 
@@ -90,6 +106,7 @@ export async function SystemUsagePanel() {
             Database and storage size need migration 20261119150000_platform_control_centre.sql.
           </p>
         )}
+        {imports ? <ImportFilesPanel rows={importRows} totalText={formatBytes(importTotal)} /> : null}
         {usage && usage.largestTables.length ? (
           <details className="rounded-xl border border-slate-800 bg-[#111117]">
             <summary className="cursor-pointer p-4 text-sm">Largest tables</summary>

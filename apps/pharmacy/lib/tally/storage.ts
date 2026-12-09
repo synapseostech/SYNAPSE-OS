@@ -7,6 +7,7 @@
  * read the object server-side with the service role.
  */
 
+import { gunzipSync, gzipSync } from "node:zlib"
 import { PHARMACY_IMPORT_BUCKET } from "@/lib/pharmacy-storage"
 
 export const TALLY_BUCKET = PHARMACY_IMPORT_BUCKET
@@ -268,6 +269,12 @@ export async function readTallySource(
   return bytes
 }
 
+/**
+ * Plan files are repetitive JSON (the same item and account ids on every
+ * line), so they are stored gzipped: a full-history import shrinks several
+ * times over and fits the free storage tier. Reads accept both, so plans
+ * saved before compression still load.
+ */
 export async function writeTallyJson(
   db: TallyStorageClient,
   path: string,
@@ -275,11 +282,17 @@ export async function writeTallyJson(
 ): Promise<void> {
   const body = JSON.stringify(value)
   if (body.length > TALLY_JSON_LIMIT) throw new Error("TALLY_CHUNK_TOO_LARGE")
-  const { error } = await db.storage.from(TALLY_BUCKET).upload(path, body, {
+  const { error } = await db.storage.from(TALLY_BUCKET).upload(path, gzipSync(Buffer.from(body, "utf8")), {
     contentType: "application/json",
     upsert: true,
   })
   if (error) throw new Error(`TALLY_CHUNK_WRITE_FAILED: ${error.message}`)
+}
+
+/** gzip starts with 1f 8b; plain JSON never does. */
+export function decodeTallyJsonBytes(bytes: Uint8Array): string {
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) return gunzipSync(bytes).toString("utf8")
+  return new TextDecoder().decode(bytes)
 }
 
 export async function readTallyJson<T>(
@@ -288,7 +301,12 @@ export async function readTallyJson<T>(
 ): Promise<T | null> {
   const { data, error } = await db.storage.from(TALLY_BUCKET).download(path)
   if (error || !data) return null
-  const text = await data.text()
+  let text: string
+  try {
+    text = decodeTallyJsonBytes(new Uint8Array(await data.arrayBuffer()))
+  } catch {
+    return null
+  }
   if (!text) return null
   try {
     return JSON.parse(text) as T

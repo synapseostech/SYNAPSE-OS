@@ -25,13 +25,23 @@ export async function GET(
 
   const { data: session, error } = await db()
     .from("pharmacy_import_sessions")
-    .select("id, ai_mapping")
+    .select("id, ai_mapping, files_purged_at")
     .eq("id", id)
     .eq("tenant_id", tenantId)
     .maybeSingle()
 
   if (error || !session) {
     return NextResponse.json({ error: "Import session not found" }, { status: 404 })
+  }
+
+  if (session.files_purged_at) {
+    return NextResponse.json(
+      {
+        error: "This import's working files were removed after the retention period, so its walkthrough is no longer available. The stock and sales it imported are unchanged.",
+        code: "TALLY_FILES_REMOVED",
+      },
+      { status: 410 },
+    )
   }
 
   const mapping = (session.ai_mapping ?? {}) as Record<string, unknown>
