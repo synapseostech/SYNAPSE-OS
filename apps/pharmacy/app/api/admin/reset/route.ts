@@ -3,6 +3,7 @@ import { logAudit } from "@synapse/db"
 import { requirePharmacyAdmin } from "@/lib/api-auth"
 import { consumeRateLimit } from "@/lib/distributed-rate-limit"
 import { supabaseAdmin } from "@/lib/supabase/admin"
+import { importObjectStoreFromEnv } from "@synapse/db/object-store"
 import { PHARMACY_IMPORT_BUCKET } from "@/lib/pharmacy-storage"
 
 const db = () => supabaseAdmin as any
@@ -190,6 +191,13 @@ export async function POST(request: NextRequest) {
       for (let i = 0; i < paths.length; i += REMOVE_BATCH) {
         const { error: removeError } = await bucket.remove(paths.slice(i, i + REMOVE_BATCH))
         if (removeError) throw new Error(removeError.message)
+      }
+      // New import files live in Oracle Object Storage when it is configured.
+      const store = importObjectStoreFromEnv()
+      if (store) {
+        const objects = await store.list(`tenants/${tenantId}/`)
+        const failed = await store.remove(objects.slice(0, MAX_STORAGE_OBJECTS).map((o) => o.key))
+        if (failed) throw new Error(`${failed} object(s) not removed`)
       }
       storageCleanup = "done"
     } catch (cleanupError) {

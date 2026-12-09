@@ -8,6 +8,7 @@
  */
 
 import { gunzipSync, gzipSync } from "node:zlib"
+import { importObjectStoreFromEnv, type ObjectStore } from "@synapse/db/object-store"
 import { PHARMACY_IMPORT_BUCKET } from "@/lib/pharmacy-storage"
 import { TALLY_SOURCE_LIMIT } from "./limits"
 
@@ -57,6 +58,77 @@ export type TallyStorageClient = {
   }
 }
 
+
+const ON_ORACLE = Symbol("tally-storage-on-oracle")
+
+/**
+ * The storage the import files actually live in. When Oracle Object Storage is
+ * configured (OCI_S3_* env) new files go there and the Supabase bucket is only
+ * read as a fallback for files written before the switch; otherwise this is
+ * Supabase Storage unchanged.
+ */
+export function tallyStorage(db: TallyStorageClient, store: ObjectStore | null = importObjectStoreFromEnv()): TallyStorageClient {
+  if (!store || (db as { [ON_ORACLE]?: true })[ON_ORACLE]) return db
+  const supabase = db
+  const ok = { data: {}, error: null }
+  const fail = (error: unknown) => ({ data: null, error: { message: error instanceof Error ? error.message : String(error) } })
+  const client: TallyStorageClient & { [ON_ORACLE]: true } = {
+    [ON_ORACLE]: true,
+    storage: {
+      getBucket: async () => ok,
+      createBucket: async () => ok,
+      updateBucket: async () => ok,
+      from: (bucket: string) => {
+        if (bucket !== TALLY_BUCKET) return supabase.storage.from(bucket)
+        const legacy = supabase.storage.from(bucket)
+        return {
+          createSignedUploadUrl: async (path: string) => {
+            try {
+              return { data: { signedUrl: store.presignPut(path), token: "", path }, error: null }
+            } catch (error) {
+              return fail(error)
+            }
+          },
+          download: async (path: string) => {
+            try {
+              const bytes = await store.get(path)
+              if (bytes) return { data: new Blob([bytes as BlobPart]), error: null }
+            } catch (error) {
+              return fail(error)
+            }
+            return legacy.download(path)
+          },
+          upload: async (path: string, body: Uint8Array | ArrayBuffer | string, options?: Record<string, unknown>) => {
+            const bytes =
+              typeof body === "string"
+                ? new TextEncoder().encode(body)
+                : body instanceof Uint8Array
+                  ? body
+                  : new Uint8Array(body)
+            try {
+              await store.put(path, bytes, typeof options?.contentType === "string" ? options.contentType : undefined)
+              return ok
+            } catch (error) {
+              return fail(error)
+            }
+          },
+          remove: async (paths: string[]) => {
+            // Files from before the switch may still sit in Supabase.
+            await legacy.remove(paths)
+            try {
+              const failed = await store.remove(paths)
+              return failed ? fail(new Error(`${failed} object(s) not removed`)) : ok
+            } catch (error) {
+              return fail(error)
+            }
+          },
+        }
+      },
+    },
+  }
+  return client
+}
+
 const UUID_OK = /^[0-9a-z][0-9a-z-]{7,63}$/i
 const EXTENSIONS: TallySourceExtension[] = ["xml", "xlsx", "xls", "csv", "zip"]
 
@@ -72,6 +144,7 @@ function segment(value: string, label: string): string {
  * `getBucket` is checked first so a healthy second import costs one call.
  */
 export async function ensureTallyBucket(db: TallyStorageClient): Promise<void> {
+  db = tallyStorage(db)
   const existing = await db.storage.getBucket(TALLY_BUCKET)
   if (!existing.error) {
     // Storage applies the bucket's own cap to every signed upload, so a bucket
@@ -161,6 +234,7 @@ export async function writeTallySourceBytes(
   bytes: Uint8Array,
   contentType = "application/xml",
 ): Promise<number> {
+  db = tallyStorage(db)
   if (bytes.byteLength > TALLY_SOURCE_LIMIT) throw new Error("TALLY_CHUNK_TOO_LARGE")
   const { error } = await db.storage.from(TALLY_BUCKET).upload(path, bytes, {
     contentType,
@@ -176,6 +250,7 @@ export async function writeTallySourceBytes(
  * costs storage but is never read again.
  */
 export async function removeTallySource(db: TallyStorageClient, path: string): Promise<void> {
+  db = tallyStorage(db)
   await db.storage.from(TALLY_BUCKET).remove([path])
 }
 
@@ -218,6 +293,7 @@ export async function createTallyStagedUploadTarget(
     extension: TallySourceExtension
   },
 ): Promise<TallyUploadTarget> {
+  db = tallyStorage(db)
   await ensureTallyBucket(db)
   const path = tallyStagedSourcePath(
     input.tenantId,
@@ -242,6 +318,7 @@ export async function createTallyChunkUploadTarget(
   db: TallyStorageClient,
   input: { tenantId: string; sessionId: string; chunkId: string },
 ): Promise<TallyUploadTarget> {
+  db = tallyStorage(db)
   await ensureTallyBucket(db)
   const path = tallyChunkSourcePath(input.tenantId, input.sessionId, input.chunkId)
   const { data, error } = await db.storage.from(TALLY_BUCKET).createSignedUploadUrl(path, {
@@ -258,6 +335,7 @@ export async function readTallySource(
   path: string,
   limit = TALLY_SOURCE_LIMIT,
 ): Promise<Uint8Array> {
+  db = tallyStorage(db)
   const { data, error } = await db.storage.from(TALLY_BUCKET).download(path)
   if (error || !data) throw new Error(`TALLY_FILE_MISSING: ${error?.message ?? path}`)
   const bytes = new Uint8Array(await data.arrayBuffer())
@@ -277,6 +355,7 @@ export async function writeTallyJson(
   path: string,
   value: unknown,
 ): Promise<void> {
+  db = tallyStorage(db)
   const body = JSON.stringify(value)
   if (body.length > TALLY_JSON_LIMIT) throw new Error("TALLY_CHUNK_TOO_LARGE")
   const { error } = await db.storage.from(TALLY_BUCKET).upload(path, gzipSync(Buffer.from(body, "utf8")), {
@@ -296,6 +375,7 @@ export async function readTallyJson<T>(
   db: TallyStorageClient,
   path: string,
 ): Promise<T | null> {
+  db = tallyStorage(db)
   const { data, error } = await db.storage.from(TALLY_BUCKET).download(path)
   if (error || !data) return null
   let text: string

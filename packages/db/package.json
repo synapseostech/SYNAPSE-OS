@@ -99,7 +99,8 @@
     "./html-escape": "./src/html-escape.ts",
     "./encounter-diagnosis": "./src/encounter-diagnosis.ts",
     "./domain-event-outbox-store": "./src/domain-event-outbox-store.ts",
-    "./supabase-event-delivery": "./src/supabase-event-delivery.ts"
+    "./supabase-event-delivery": "./src/supabase-event-delivery.ts",
+    "./object-store": "./src/object-store.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.43.4",

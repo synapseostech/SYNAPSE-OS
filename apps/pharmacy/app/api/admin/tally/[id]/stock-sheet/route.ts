@@ -7,10 +7,10 @@ import { readStoredDocument } from "@/lib/tally/consolidate-session"
 import { buildTallyStockSheet, readTallyStockSheet } from "@/lib/tally/stock-sheet"
 import {
   readTallySource,
+  removeTallySource,
   tallyStagedSourcePath,
   tallyStockSheetPath,
   writeTallySourceBytes,
-  TALLY_BUCKET,
   type TallySourceExtension,
   type TallyStorageClient,
 } from "@/lib/tally/storage"
@@ -210,7 +210,7 @@ export async function DELETE(
   const path = mapping.stockSheet?.path
   if (path) {
     // A missing object is already the state the operator asked for.
-    await db().storage.from(TALLY_BUCKET).remove([path])
+    await removeTallySource(storage(), path)
   }
   const rest: MappingState = { ...mapping }
   delete rest.stockSheet

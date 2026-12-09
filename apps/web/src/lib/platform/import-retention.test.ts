@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeRetention, retentionAction, type ImportStorageRow } from './import-retention'
+import { describeRetention, groupImportObjects, retentionAction, type ImportStorageRow } from './import-retention'
 
 const NOW = new Date('2026-12-10T00:00:00Z')
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString()
@@ -33,5 +33,21 @@ describe('import retention', () => {
   it('says how long is left', () => {
     expect(describeRetention(row({ completedAt: daysAgo(23) }), NOW)).toBe('Complete; plan kept 7 more days for rollback')
     expect(describeRetention(row({ status: 'pending', createdAt: daysAgo(13) }), NOW)).toBe('Not finished; removed in 1 day')
+  })
+})
+
+describe('groupImportObjects', () => {
+  const t = '11111111-1111-4111-8111-111111111111'
+  const s = '22222222-2222-4222-8222-222222222222'
+  it('sums each import and separates sources from plans', () => {
+    const groups = groupImportObjects([
+      { key: `tenants/${t}/imports/${s}/plan-000.json`, size: 100, lastModified: '2026-12-02T00:00:00Z' },
+      { key: `tenants/${t}/imports/${s}/uploads/u.xml`, size: 900, lastModified: '2026-12-01T00:00:00Z' },
+      { key: `tenants/${t}/other/x`, size: 5, lastModified: '2026-12-01T00:00:00Z' },
+      { key: `tenants/not-a-uuid/imports/${s}/a.json`, size: 5, lastModified: '2026-12-01T00:00:00Z' },
+    ])
+    expect([...groups.values()]).toEqual([
+      { tenantId: t, sessionId: s, firstFileAt: '2026-12-01T00:00:00Z', files: 2, bytes: 1000, sourceFiles: 1, sourceBytes: 900 },
+    ])
   })
 })
