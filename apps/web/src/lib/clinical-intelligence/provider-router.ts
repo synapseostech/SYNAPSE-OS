@@ -9,6 +9,7 @@ export type ProviderFailureKind =
   | "auth"
   | "not_configured"
   | "mock_disallowed"
+  | "disabled"
 
 export type ProviderAttempt = {
   provider: ClinicalProviderId

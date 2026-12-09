@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09T18:03:12.224Z",
+  "generated_at": "2026-12-09T22:42:16.777Z",
   "routes": [
     {
       "route": "/",
@@ -1057,6 +1057,11 @@
       "classification": "FEATURE_GATED"
     },
     {
+      "route": "/platform/ai",
+      "source_file": "apps/web/src/app/platform/ai/page.tsx",
+      "classification": "FEATURE_GATED"
+    },
+    {
       "route": "/platform/analytics",
       "source_file": "apps/web/src/app/platform/analytics/page.tsx",
       "classification": "FEATURE_GATED"
@@ -1319,7 +1324,7 @@
     {
       "route": "/platform/system/settings",
       "source_file": "apps/web/src/app/platform/system/settings/page.tsx",
-      "classification": "ROADMAP"
+      "classification": "FEATURE_GATED"
     },
     {
       "route": "/platform/tenants",

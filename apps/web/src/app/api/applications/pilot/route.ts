@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { applicationsClosedResponse } from '../../../../lib/platform/platform-settings'
 import { createServiceClient } from '../../../../lib/supabase/server'
 import { resend, NOTIFY_EMAILS, FROM_EMAIL, FROM_NAME, brandedEmail } from '../../../../lib/resend'
 
 export async function POST(req: NextRequest) {
+  const closed = await applicationsClosedResponse()
+  if (closed) return closed
   const body = await req.json().catch(() => ({}))
 
   const {

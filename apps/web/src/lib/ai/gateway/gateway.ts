@@ -11,6 +11,7 @@
  */
 import { deidentify } from "./deidentify"
 import { PROVIDERS, providerKey, type ProviderId } from "./providers"
+import { checkAiSwitch, type SwitchLoader } from "./switches"
 
 export type AiFeature =
   | "diagnose"
@@ -28,7 +29,7 @@ export type AiFeature =
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string }
 
-export type AiFailure = "not_configured" | "rate_limited" | "auth" | "timeout" | "unavailable" | "invalid_response"
+export type AiFailure = "disabled" | "not_configured" | "rate_limited" | "auth" | "timeout" | "unavailable" | "invalid_response"
 
 export type AiAttempt = { provider: ProviderId; model: string; ok: boolean; failure?: AiFailure; status?: number; ms: number }
 
@@ -138,6 +139,8 @@ export async function runAi(input: {
   logger?: AiLogger
   /** Canned reply used only outside production when no provider is configured. */
   mockContent?: string
+  /** Where the admin kill switches are read from (switches.ts); tests inject one. */
+  switchLoader?: SwitchLoader
 }): Promise<AiResult> {
   const env = input.env ?? process.env
   const fetchImpl = input.fetchImpl ?? fetch
@@ -175,6 +178,13 @@ export async function runAi(input: {
       identifiers_removed: identifiersRemoved,
     })
     return result
+  }
+
+  // Admin kill switch (admin.synapseos.tech /platform/ai): checked before any
+  // provider is contacted; the refused call is still logged.
+  const verdict = await checkAiSwitch(input.feature, input.context?.tenantId, input.switchLoader)
+  if (verdict.disabled) {
+    return finish({ ok: false, failure: "disabled", latencyMs: 0, attempts, identifiersRemoved })
   }
 
   const order = providerOrder(input.feature, env)
@@ -255,6 +265,8 @@ export function parseJsonReply<T = unknown>(content: string): T | null {
 
 export function publicAiError(failure: AiFailure): string {
   switch (failure) {
+    case "disabled":
+      return "This AI feature has been switched off by the Synapse administrator."
     case "not_configured":
       return "AI is not configured on this server."
     case "rate_limited":

@@ -3,6 +3,7 @@ import { facilitySlugFromHost, lookupActiveTenant, sanitizedTenantHeaders } from
 import { verifyToken } from '@synapse/auth/tokens'
 import { SESSION_COOKIE } from '@synapse/config/constants'
 import { decideMutationOrigin, hasAuthCookie } from '@synapse/auth/mutation-origin'
+import { fetchReadOnlyMode, readOnlyApplies, readOnlyBody } from '@synapse/auth/read-only-mode'
 
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS ?? "")
   .split(",")
@@ -221,6 +222,15 @@ export async function middleware(request: NextRequest) {
   })
   if (!originDecision.allow) {
     return NextResponse.json({ error: 'cross_origin_mutation_blocked' }, { status: 403 })
+  }
+
+  // Platform read-only mode (admin.synapseos.tech → Platform switches).
+  // The admin host is never blocked, so the switch can always be turned off.
+  if (readOnlyApplies(request.method, pathname) && !hostname.startsWith("admin.")) {
+    const readOnly = await fetchReadOnlyMode();
+    if (readOnly.enabled) {
+      return NextResponse.json(readOnlyBody(readOnly), { status: 503, headers: { "Retry-After": "120" } });
+    }
   }
 
   const hostSlug = facilitySlugFromHost(hostname);

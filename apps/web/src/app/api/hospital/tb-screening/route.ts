@@ -5,6 +5,7 @@ import { requireHospitalStaffContext } from '@/lib/hospital-dept'
 import { checkRateLimit, rateLimiters } from '@/lib/rate-limit'
 // Relative so the route's tests (root vitest, no `@/` alias) load the real modules.
 import { cxrConfigured, cxrFailureMessage, cxrThreshold, MAX_CXR_BYTES, screenChestXray } from '../../../../lib/ai/cxr/screening'
+import { checkAiSwitch } from '../../../../lib/ai/gateway/switches'
 import { CXR_REVIEW_ROLES, CXR_SCREEN_ROLES, TB_SYMPTOMS } from '../../../../lib/ai/cxr/roles'
 
 export const dynamic = 'force-dynamic'
@@ -36,8 +37,10 @@ export async function GET(req: NextRequest) {
   if (status !== 'all') query = query.eq('review_status', ['pending', 'presumptive_tb', 'not_presumptive'].includes(status) ? status : 'pending')
   const { data, error } = await query
   if (error) return NextResponse.json({ error: 'Could not load the worklist' }, { status: 500 })
+  const switchedOff = (await checkAiSwitch('imaging_assist', ctx.tenantId)).disabled
   return NextResponse.json({
-    configured: cxrConfigured(),
+    configured: cxrConfigured() && !switchedOff,
+    switchedOff,
     threshold: cxrThreshold(),
     canReview: CXR_REVIEW_ROLES.has(ctx.role),
     label: SAFETY,
@@ -88,8 +91,8 @@ export async function POST(req: NextRequest) {
     filename: image instanceof File ? image.name : undefined,
     context: { tenantId: ctx.tenantId, userId: ctx.userId, requestId: patientId },
   })
-  if (!outcome.ok && outcome.failure === 'not_configured') {
-    return NextResponse.json({ error: cxrFailureMessage('not_configured'), unavailable: true }, { status: 503 })
+  if (!outcome.ok && (outcome.failure === 'not_configured' || outcome.failure === 'disabled')) {
+    return NextResponse.json({ error: cxrFailureMessage(outcome.failure), unavailable: true }, { status: 503 })
   }
   if (!outcome.ok && (outcome.failure === 'unsupported_type' || outcome.failure === 'too_large')) {
     return NextResponse.json({ error: cxrFailureMessage(outcome.failure) }, { status: 400 })

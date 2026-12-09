@@ -356,6 +356,7 @@ export const NAV_CAPABILITY_MAP: Record<string, PlatformCapability> = {
   "/platform/events": "event.read",
   "/platform/lab": "product.read",
   "/platform/intelligence": "analytics.read",
+  "/platform/ai": "analytics.read",
   "/platform/icd11": "product.read",
   "/platform/guidelines": "product.read",
   "/platform/modules": "capability.read",
@@ -394,6 +395,7 @@ export const NAV_CAPABILITY_MAP: Record<string, PlatformCapability> = {
   "/platform/mobile": "deployment.read",
   "/platform/health": "system_health.read",
   "/platform/system": "system_health.read",
+  "/platform/system/settings": "feature_flag.manage",
   "/platform/settings": "platform.dashboard.read",
 };
 

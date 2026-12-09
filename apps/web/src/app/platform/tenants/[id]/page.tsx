@@ -9,6 +9,7 @@ import { formatBytes, importStateLabel, loadTenantOverview } from '@/lib/platfor
 import { FacilityLifecyclePanel } from '../../facilities/[id]/lifecycle-panel'
 import { formatDateTime } from '../../_lib/platform-data'
 import { TenantActions, type PendingInvite } from './tenant-actions'
+import { FacilityControl } from './facility-control'
 
 type AuditEntry = { at: string; action: string; who: string | null; detail: string | null; source: string }
 
@@ -123,6 +124,14 @@ export default async function TenantControlPage({ params }: { params: Promise<{ 
           </div>
         </Card>
       ) : null}
+
+      <FacilityControl
+        tenantId={id}
+        isHospital={tenant.product === 'hospital'}
+        canManage={canManage}
+        canRevokeSessions={roleHasCapability(actor.platformRole, 'user.session.revoke')}
+        canSwitchAi={roleHasCapability(actor.platformRole, 'feature_flag.manage')}
+      />
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title={`Users (${tenant.userCount})`}>

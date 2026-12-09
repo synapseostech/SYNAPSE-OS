@@ -22,7 +22,7 @@ type Screening = {
   patients: { full_name: string | null; mrn: string | null } | null
 }
 
-type Worklist = { configured: boolean; threshold: number; canReview: boolean; label: string; screenings: Screening[] }
+type Worklist = { configured: boolean; switchedOff?: boolean; threshold: number; canReview: boolean; label: string; screenings: Screening[] }
 
 const SYMPTOMS: Array<[string, string]> = [
   ['cough_2_weeks', 'Cough ≥ 2 weeks'],
@@ -104,7 +104,9 @@ export default function TbScreeningPage() {
 
       {list && !list.configured ? (
         <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">
-          No CAD service is connected yet. The worklist still shows past screenings; new X-rays cannot be scored until the administrator adds one.
+          {list.switchedOff
+            ? 'Chest X-ray screening has been switched off by the Synapse administrator. The worklist still shows past screenings.'
+            : 'No CAD service is connected yet. The worklist still shows past screenings; new X-rays cannot be scored until the administrator adds one.'}
         </p>
       ) : null}
 

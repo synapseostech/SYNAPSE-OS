@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-09T18:03:05.229Z",
-  "security_definer_count": 120,
+  "generated_at": "2026-12-09T22:42:16.917Z",
+  "security_definer_count": 121,
   "public_or_anon_execute_grants": [],
   "unexpected_public_execute": [],
   "possible_implicit_public_exec": [
@@ -580,6 +580,10 @@
     {
       "file": "20261120140000_hospital_core_journey.sql",
       "fn": "public.hospital_discharge_patient"
+    },
+    {
+      "file": "20261206100000_admin_control_plane.sql",
+      "fn": "public.platform_db_facts"
     },
     {
       "file": "20261209100000_hiv_mental_community_programmes.sql",
