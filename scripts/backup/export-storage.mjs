@@ -37,7 +37,7 @@ async function listAll(bucket, prefix) {
     for (const entry of page) {
       const path = prefix ? `${prefix}/${entry.name}` : entry.name
       if (entry.id == null) files.push(...(await listAll(bucket, path)))
-      else files.push({ path, size: Number(entry.metadata?.size ?? 0) })
+      else files.push({ path, size: Number(entry.metadata?.size ?? 0), contentType: entry.metadata?.mimetype ?? null })
     }
     if (page.length < 1000) return files
   }
@@ -52,6 +52,9 @@ function safeTarget(bucket, path) {
 const buckets = await json('/bucket')
 let failed = 0
 let total = 0
+// One line per object with its content type, so a restore can upload into
+// buckets that only accept some types (scripts/backup/import-storage.mjs).
+const index = []
 for (const { id: bucket } of buckets) {
   const files = await listAll(bucket, '')
   let bytes = 0
@@ -68,10 +71,12 @@ for (const { id: bucket } of buckets) {
     await mkdir(dirname(target), { recursive: true })
     await writeFile(target, body)
     bytes += body.length
+    index.push(JSON.stringify({ bucket, path: file.path, contentType: file.contentType ?? res.headers.get('content-type') }))
   }
   total += files.length
   console.log(`bucket ${bucket}: ${files.length} objects, ${bytes} bytes`)
 }
+await writeFile(join(outDir, 'INDEX.jsonl'), index.length ? index.join('\n') + '\n' : '')
 await writeFile(join(outDir, 'MANIFEST.txt'), `buckets=${buckets.length}\nobjects=${total}\nfailed=${failed}\nexported_at=${new Date().toISOString()}\n`)
 if (failed) {
   console.error(`${failed} object(s) failed`)

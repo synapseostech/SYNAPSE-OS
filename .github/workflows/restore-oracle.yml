@@ -1,0 +1,91 @@
+name: Restore backup to Oracle server
+
+# Loads a nightly backup (backup-oracle.yml) into the self-hosted Supabase
+# on the Oracle machine. Used to build the test copy, for the monthly
+# practice restore, and at cut-over. See infra/oracle/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      backup:
+        description: 'Backup date (YYYY-MM-DD) or "latest"'
+        default: latest
+        required: true
+      replace:
+        description: Wipe the server's database and files first
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-oracle
+  cancel-in-progress: false
+
+env:
+  OCI_NAMESPACE: axgxykpy7bj9
+  OCI_REGION: af-johannesburg-1
+  OCI_BUCKET: synapse-backups
+  ORACLE_HOST: db.synapseos.tech
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download and decrypt the backup
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: af-johannesburg-1
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          WANT: ${{ inputs.backup }}
+        run: |
+          set -euo pipefail
+          ep="https://${OCI_NAMESPACE}.compat.objectstorage.${OCI_REGION}.oraclecloud.com"
+          s3() { aws --endpoint-url "$ep" s3 "$@"; }
+          if [ "$WANT" = latest ]; then
+            name="$(s3 ls "s3://$OCI_BUCKET/daily/" | awk '{print $4}' | grep '\.tar\.gz\.gpg$' | sort | tail -1)"
+          else
+            name="synapse-$WANT.tar.gz.gpg"
+          fi
+          [ -n "$name" ] || { echo "::error::no backup found"; exit 1; }
+          echo "Restoring $name"
+          s3 cp "s3://$OCI_BUCKET/daily/$name" backup.tar.gz.gpg
+          s3 cp "s3://$OCI_BUCKET/daily/${name%.tar.gz.gpg}.sha256" backup.sha256
+          gpg --batch --pinentry-mode loopback --passphrase-fd 3 -o backup.tar.gz -d backup.tar.gz.gpg 3<<<"$BACKUP_PASSPHRASE"
+          echo "$(cat backup.sha256)  backup.tar.gz" | sha256sum -c -
+          mkdir restore && tar -C restore -xzf backup.tar.gz && rm backup.tar.gz backup.tar.gz.gpg
+          ls -la restore restore/db
+
+      - name: Connect to the server
+        env:
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$ORACLE_SSH_KEY" ] || { echo "::error::ORACLE_SSH_KEY secret is missing"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519 "$ORACLE_HOST" >> ~/.ssh/known_hosts
+          ssh "ubuntu@$ORACLE_HOST" true
+
+      - name: Copy scripts and backup to the server
+        run: |
+          set -euo pipefail
+          tar -cz infra/oracle scripts/backup | ssh "ubuntu@$ORACLE_HOST" 'sudo mkdir -p /opt/synapse && sudo tar -C /opt/synapse -xz'
+          tar -C restore -cz . | ssh "ubuntu@$ORACLE_HOST" 'sudo rm -rf /var/tmp/restore && sudo mkdir -p /var/tmp/restore && sudo tar -C /var/tmp/restore -xz'
+
+      - name: Restore
+        env:
+          REPLACE: ${{ inputs.replace && '--replace' || '' }}
+        run: ssh "ubuntu@$ORACLE_HOST" "sudo bash /opt/synapse/infra/oracle/restore.sh /var/tmp/restore $REPLACE"
+
+      - name: Clean up
+        if: always()
+        run: |
+          ssh "ubuntu@$ORACLE_HOST" 'sudo rm -rf /var/tmp/restore' || true
+          rm -rf restore ~/.ssh/id_ed25519

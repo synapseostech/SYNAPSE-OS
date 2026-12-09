@@ -1,0 +1,9 @@
+# SYNAPSE overrides on top of Supabase's compose files.
+services:
+  studio:
+    # Reachable only through an SSH tunnel to the machine.
+    ports: ["127.0.0.1:3000:3000"]
+  storage:
+    environment:
+      # Same ceiling as the Tally import bucket (apps/pharmacy/lib/tally/limits.ts).
+      FILE_SIZE_LIMIT: 52428800

@@ -1,0 +1,15 @@
+# Only the APIs the apps use are public. Studio (the admin dashboard) is
+# reached through an SSH tunnel instead; see infra/oracle/README.md.
+{$PROXY_DOMAIN} {
+    @supabase_api path /auth/v1/* /rest/v1/* /storage/v1/*
+
+    handle @supabase_api {
+        reverse_proxy api-gw:8000
+    }
+
+    handle {
+        respond "Not found" 404
+    }
+
+    header -server
+}
