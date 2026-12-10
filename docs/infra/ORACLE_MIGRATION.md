@@ -149,3 +149,16 @@ Triggers: database over **350 MB**, files over **700 MB**, or a decision to move
 Supabase Pro costs about $25 a month for 8 GB of database, 100 GB of files,
 daily backups and no maintenance. If paying customers arrive before the
 triggers, compare that cost with the time Phase 4 takes.
+
+### Rotating the Oracle key
+
+The apps (Vercel synapse-pharm and synapse-os) and the GitHub workflows share one
+Oracle customer secret key. To rotate it:
+
+1. In Oracle, Profile → Customer secret keys → Generate secret key. Copy the secret at once.
+2. Put both values in `~/.config/synapse/oracle.env` (outside the repo, mode 600):
+   `OCI_S3_ACCESS_KEY_ID=…` and `OCI_S3_SECRET_ACCESS_KEY=…`
+3. Run `bash scripts/oracle/set-oracle-keys.sh`. It sets the keys as Secrets on both
+   Vercel projects (Production and Preview) and as GitHub secrets, without printing them.
+4. Redeploy both projects, run "Move import files to Oracle" (delete unticked) to prove
+   the key works, then delete the old key in Oracle.
