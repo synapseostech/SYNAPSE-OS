@@ -245,6 +245,9 @@ For each VAT-registered facility or pharmacy:
 5. For direct online mode (no OME): the taxpayer **RSA key pair/certificate** registration process.
 
 ### 6.7 What to set on Vercel (server env, all environments)
+
+Run `bash scripts/interop/set-interop-secrets.sh` to generate `INTEROP_SECRETS_KEY`, `INTEROP_TOKEN_SECRET` and `INTEROP_LOG_SALT` and set them, with `FHIR_BASE_URL=https://www.synapseos.tech/fhir`, on synapse-os (Production and Preview). It never prints them, keeps a copy in `~/.config/synapse/interop.env`, and leaves existing secrets alone. Use the `www` host: the bare domain redirects, and some FHIR clients do not follow redirects.
+
 | Variable | How |
 |---|---|
 | `INTEROP_SECRETS_KEY` | `openssl rand -hex 32`. Losing it makes stored connection secrets unreadable, so keep a copy in the password manager. |
