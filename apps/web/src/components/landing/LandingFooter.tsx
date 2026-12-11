@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { SynapseLogo } from '../SynapseLogo'
 import { COMPANY, PUBLIC_CONTACT_EMAIL } from '@synapse/config/company'
+import './landing.css'
 
 const FOOTER_LINKS = {
   Product: [
@@ -29,8 +30,8 @@ export function LandingFooter() {
   return (
     <footer className="landing-footer">
       <div className="landing-container">
-        <div className="grid gap-10 pb-12 md:grid-cols-[1.4fr_repeat(3,1fr)]">
-          <div>
+        <div className="grid grid-cols-2 gap-10 pb-12 md:grid-cols-[1.6fr_repeat(3,1fr)]">
+          <div className="col-span-2 md:col-span-1">
             <SynapseLogo size="sm" className="mb-4" />
             <p className="max-w-xs text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               {COMPANY.tagline}

@@ -27,9 +27,9 @@ type DemoResult = {
 }
 
 const CONF_COLOR = {
-  high: '#22C55E',
-  medium: '#EAB308',
-  low: '#A0A0B0',
+  high: 'var(--tone-green)',
+  medium: 'var(--tone-gold)',
+  low: 'var(--text-muted)',
 }
 
 export function DemoWidget() {
@@ -101,12 +101,11 @@ export function DemoWidget() {
 
   return (
     <div
-      className="mx-auto max-w-3xl overflow-hidden rounded-2xl"
-      style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-edge)' }}
+      className="landing-preview mx-auto max-w-3xl"
     >
       <div
-        className="flex items-center justify-between px-6 py-4"
-        style={{ borderBottom: '1px solid var(--border-edge)', background: 'var(--bg-elevated)' }}
+        className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6"
+        style={{ borderBottom: '1px solid var(--lp-line)', background: 'color-mix(in srgb, var(--bg-elevated) 70%, transparent)' }}
       >
         <div>
           <p className="font-display text-base font-bold">AI clinical decision support</p>
@@ -116,21 +115,21 @@ export function DemoWidget() {
         </div>
         <div
           className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold"
-          style={{ background: 'rgba(31,166,166,0.12)', color: 'var(--brand-teal)', border: '1px solid rgba(31,166,166,0.3)' }}
+          style={{ background: 'color-mix(in srgb, var(--brand-teal) 12%, transparent)', color: 'var(--brand-teal)', border: '1px solid color-mix(in srgb, var(--brand-teal) 30%, transparent)' }}
         >
-          <Sparkles className="h-3.5 w-3.5" />
+          <Sparkles className="h-3.5 w-3.5" aria-hidden />
           Live demo
         </div>
       </div>
 
-      <div className="space-y-5 p-6">
+      <div className="space-y-5 p-5 sm:p-6">
         <textarea
           value={symptoms}
           onChange={(e) => setSymptoms(e.target.value)}
           placeholder='Chief complaint, e.g. "Fever 3 days, headache, neck stiffness"'
           rows={2}
-          className="w-full resize-none rounded-xl p-4 text-sm outline-none"
-          style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-edge)', color: 'var(--text-primary)' }}
+          aria-label="Chief complaint"
+          className="landing-input resize-none !p-4"
         />
 
         <div className="flex flex-wrap gap-2">
@@ -141,12 +140,8 @@ export function DemoWidget() {
                 key={chip}
                 type="button"
                 onClick={() => toggleChip(chip)}
-                className="rounded-full px-3 py-1 text-xs font-medium"
-                style={{
-                  background: on ? 'var(--brand-orange)' : 'var(--bg-elevated)',
-                  color: on ? '#07070A' : 'var(--text-secondary)',
-                  border: `1px solid ${on ? 'var(--brand-orange)' : 'var(--border-edge)'}`,
-                }}
+                aria-pressed={on}
+                className="landing-chip"
               >
                 {chip}
               </button>
@@ -154,7 +149,7 @@ export function DemoWidget() {
           })}
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <input
             type="number"
             min={0}
@@ -162,14 +157,14 @@ export function DemoWidget() {
             value={age}
             onChange={(e) => setAge(e.target.value)}
             placeholder="Age"
-            className="rounded-xl px-3 py-2.5 text-sm outline-none"
-            style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-edge)', color: 'var(--text-primary)' }}
+            aria-label="Age"
+            className="landing-input"
           />
           <select
             value={sex}
             onChange={(e) => setSex(e.target.value)}
-            className="rounded-xl px-3 py-2.5 text-sm outline-none"
-            style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-edge)', color: 'var(--text-primary)' }}
+            aria-label="Sex"
+            className="landing-input"
           >
             <option value="unknown">Sex</option>
             <option value="male">Male</option>
@@ -179,8 +174,7 @@ export function DemoWidget() {
             type="button"
             onClick={() => void runDiagnosis()}
             disabled={!hasInput || loading}
-            className="rounded-xl py-2.5 text-sm font-bold disabled:opacity-50"
-            style={{ background: 'linear-gradient(135deg, var(--brand-orange), #ea580c)', color: '#07070A' }}
+            className="landing-btn-primary col-span-2 min-h-[2.75rem] disabled:opacity-50 sm:col-span-1"
           >
             {loading ? 'Analysing…' : 'Analyse'}
           </button>
@@ -197,8 +191,8 @@ export function DemoWidget() {
                 <input
                   value={followUpAnswers[q] ?? ''}
                   onChange={(e) => setFollowUpAnswers((prev) => ({ ...prev, [q]: e.target.value }))}
-                  className="w-full rounded-lg px-3 py-2 text-sm outline-none"
-                  style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-edge)', color: 'var(--text-primary)' }}
+                  aria-label={q}
+                  className="landing-input"
                 />
               </div>
             ))}
@@ -206,15 +200,15 @@ export function DemoWidget() {
               type="button"
               onClick={refineWithAnswers}
               disabled={loading}
-              className="w-full rounded-xl py-2.5 text-sm font-semibold"
-              style={{ background: 'var(--brand-teal)', color: '#07070A' }}
+              className="landing-btn-primary w-full"
+              style={{ background: 'var(--brand-teal)' }}
             >
               Refine diagnosis with answers
             </button>
           </div>
         ) : null}
 
-        {error ? <p className="text-sm text-red-400">{error}</p> : null}
+        {error ? <p className="text-sm" role="alert" style={{ color: 'var(--tone-red)' }}>{error}</p> : null}
 
         {result && round >= 1 ? (
           <div className="space-y-4">

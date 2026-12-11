@@ -1,6 +1,6 @@
 'use client'
-import { useState } from 'react'
-import { Eyebrow, SectionHeading } from '../typography'
+import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { Eyebrow } from '../typography'
 
 const TABS = [
   {
@@ -21,8 +21,7 @@ const TABS = [
       'Uncertainty must remain visible',
       'Not a substitute for qualified clinical judgement',
     ],
-    color: '#F97316',
-    bg: 'rgba(249,115,22,0.06)',
+    tone: 'var(--tone-orange)',
   },
   {
     id: 'insurance',
@@ -42,8 +41,7 @@ const TABS = [
       'No fabricated first-pass acceptance rates',
       'Payer adapters are on the interoperability roadmap',
     ],
-    color: '#E8B84B',
-    bg: 'rgba(232,184,75,0.06)',
+    tone: 'var(--tone-gold)',
   },
   {
     id: 'lab',
@@ -64,8 +62,7 @@ const TABS = [
       'Amendments instead of silent overwrites',
       'Instrument parsers exist; live analyzer ingest is not connected',
     ],
-    color: '#22C55E',
-    bg: 'rgba(34,197,94,0.06)',
+    tone: 'var(--tone-green)',
   },
   {
     id: 'pharmacy',
@@ -85,8 +82,7 @@ const TABS = [
       'Stock ledger via RPCs — not client-trusted quantities',
       'Clinical prescription intake as a separate permission from POS retail',
     ],
-    color: '#A78BFA',
-    bg: 'rgba(167,139,250,0.06)',
+    tone: 'var(--tone-violet)',
   },
   {
     id: 'public-health',
@@ -105,111 +101,94 @@ const TABS = [
       'No fabricated SDG completion percentages',
       'Event lineage is the path to reproducible reporting',
     ],
-    color: '#38BDF8',
-    bg: 'rgba(56,189,248,0.06)',
+    tone: 'var(--tone-sky)',
   },
 ]
 
 export function FeatureTabs() {
   const [active, setActive] = useState(0)
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const tab = TABS[active] ?? TABS[0]!
 
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const last = TABS.length - 1
+    let next = -1
+    if (e.key === 'ArrowRight') next = active === last ? 0 : active + 1
+    else if (e.key === 'ArrowLeft') next = active === 0 ? last : active - 1
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = last
+    if (next < 0) return
+    e.preventDefault()
+    setActive(next)
+    tabRefs.current[next]?.focus()
+  }
+
   return (
-    <div>
-      {/* Tab bar */}
-      <div
-        className="flex gap-0 overflow-x-auto"
-        style={{ borderBottom: '1px solid var(--border-edge)', marginBottom: '2.5rem' }}
-      >
+    <div style={{ '--accent': tab.tone } as CSSProperties}>
+      <div role="tablist" aria-label="Platform capability areas" className="landing-tabs" onKeyDown={onKeyDown}>
         {TABS.map((t, i) => (
           <button
             key={t.id}
-            onClick={() => setActive(i)}
-            className="flex items-center gap-2 px-5 py-3.5 text-sm font-semibold whitespace-nowrap transition-all"
-            style={{
-              color: active === i ? t.color : 'var(--text-muted)',
-              borderBottom: active === i ? `2px solid ${t.color}` : '2px solid transparent',
-              background: active === i ? t.bg : 'transparent',
-              marginBottom: '-1px',
-              borderRadius: '0.5rem 0.5rem 0 0',
+            ref={(el) => {
+              tabRefs.current[i] = el
             }}
+            type="button"
+            role="tab"
+            id={`cap-tab-${t.id}`}
+            aria-selected={active === i}
+            aria-controls={`cap-panel-${t.id}`}
+            tabIndex={active === i ? 0 : -1}
+            onClick={() => setActive(i)}
+            className="landing-tab"
+            style={{ '--accent': t.tone } as CSSProperties}
           >
+            <span className="landing-tab-dot" aria-hidden />
             {t.label}
           </button>
         ))}
       </div>
 
-      {/* Tab content */}
       <div
         key={tab.id}
-        style={{ animation: 'fadeIn 0.35s ease forwards' }}
+        role="tabpanel"
+        id={`cap-panel-${tab.id}`}
+        aria-labelledby={`cap-tab-${tab.id}`}
+        className="landing-tab-panel grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-14"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 items-start">
-          {/* Left: heading + description + stats grid */}
-          <div>
-            <SectionHeading as="h3" level={1} className="mb-4">
-              {tab.heading}
-            </SectionHeading>
-            <p className="mb-8 text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              {tab.description}
-            </p>
+        <div>
+          <h3 className="landing-subhead mb-4 font-display text-balance">{tab.heading}</h3>
+          <p className="mb-8 max-w-xl text-[0.9375rem] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            {tab.description}
+          </p>
 
-            <div className="grid grid-cols-2 gap-3">
-              {tab.stats.map(s => (
-                <div
-                  key={s.label}
-                  className="p-4 rounded-xl"
-                  style={{
-                    background: 'var(--bg-elevated)',
-                    border: `1px solid ${tab.color}25`,
-                  }}
-                >
-                  <p
-                    className="font-display mb-0.5 text-heading-2 tabular-nums tracking-tight"
-                    style={{ color: tab.color }}
-                  >
-                    {s.val}
-                  </p>
-                  <p className="text-xs leading-tight" style={{ color: 'var(--text-muted)' }}>
-                    {s.label}
-                  </p>
-                </div>
-              ))}
-            </div>
+          <div className="grid grid-cols-2 gap-3">
+            {tab.stats.map((s) => (
+              <div key={s.label} className="landing-tab-stat">
+                <p className="font-display mb-1 text-heading-3 tabular-nums tracking-tight" style={{ color: 'var(--accent)' }}>
+                  {s.val}
+                </p>
+                <p className="text-xs leading-snug" style={{ color: 'var(--text-muted)' }}>
+                  {s.label}
+                </p>
+              </div>
+            ))}
           </div>
+        </div>
 
-          {/* Right: feature list */}
-          <div
-            className="p-6 rounded-2xl"
-            style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-edge)' }}
-          >
-            <Eyebrow variant="section" className="mb-5" style={{ color: 'var(--text-muted)' }}>
-              Key Capabilities
-            </Eyebrow>
-            <ul className="space-y-3">
-              {tab.features.map(f => (
-                <li
-                  key={f}
-                  className="flex items-start gap-3 text-sm"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  <span
-                    className="mt-0.5 shrink-0 flex items-center justify-center rounded-full text-xs font-bold"
-                    style={{
-                      width: '1.25rem',
-                      height: '1.25rem',
-                      background: tab.bg,
-                      color: tab.color,
-                      border: `1px solid ${tab.color}30`,
-                    }}
-                  >
-                    ✓
-                  </span>
-                  {f}
-                </li>
-              ))}
-            </ul>
-          </div>
+        <div className="landing-card !p-6">
+          <Eyebrow variant="section" className="mb-5" style={{ color: 'var(--text-muted)' }}>
+            Key Capabilities
+          </Eyebrow>
+          <ul className="space-y-3.5">
+            {tab.features.map((f) => (
+              <li key={f} className="flex items-start gap-3 text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                <span className="landing-check mt-0.5" aria-hidden>
+                  ✓
+                </span>
+                {f}
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </div>

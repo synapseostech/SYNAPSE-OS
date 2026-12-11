@@ -1,15 +1,12 @@
-'use client'
-
 import type { CSSProperties, ReactNode } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
 
 type RevealProps = {
   children: ReactNode
-  /** Vertical travel distance in px */
+  /** Kept for API compatibility; travel distance is set in CSS. */
   y?: number
-  /** Animation delay in seconds */
+  /** Kept for API compatibility; scroll-linked reveals need no delay. */
   delay?: number
-  /** Animation duration in seconds */
+  /** Kept for API compatibility. */
   duration?: number
   className?: string
   style?: CSSProperties
@@ -17,28 +14,17 @@ type RevealProps = {
   as?: 'div' | 'li' | 'section' | 'article'
 }
 
-export function Reveal({
-  children,
-  y = 24,
-  delay = 0,
-  duration = 0.55,
-  className,
-  style,
-  as = 'div',
-}: RevealProps) {
-  const reduceMotion = useReducedMotion()
-  const MotionTag = motion[as] as typeof motion.div
-
+/**
+ * Scroll reveal with no client JavaScript. Browsers that support
+ * scroll-driven animations fade the block in as it enters the viewport;
+ * everything else (and reduced-motion users) simply sees the content.
+ * Content is never hidden while waiting for hydration.
+ */
+export function Reveal({ children, className, style, as = 'div' }: RevealProps) {
+  const Tag = as
   return (
-    <MotionTag
-      className={className}
-      style={style}
-      initial={reduceMotion ? false : { opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.2, margin: '0px 0px -10% 0px' }}
-      transition={{ duration, delay, ease: [0.22, 1, 0.36, 1] }}
-    >
+    <Tag className={['landing-reveal', className].filter(Boolean).join(' ')} style={style}>
       {children}
-    </MotionTag>
+    </Tag>
   )
 }

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Reveal } from './Reveal'
-import { Eyebrow, LeadText, SectionHeading } from '../typography'
+import { Eyebrow, LeadText } from '../typography'
+import './landing.css'
 
 type SectionShellProps = {
   id?: string
@@ -33,22 +34,24 @@ export function SectionShell({
   className = '',
   children,
 }: SectionShellProps) {
+  const headingId = id ? `${id}-title` : undefined
   return (
     <section
       id={id}
+      aria-labelledby={headingId}
       className={`landing-section ${VARIANT_CLASS[variant]} ${tight ? 'landing-section-tight' : ''} ${className}`}
     >
       <div className="landing-container">
-        <Reveal>
-          {label && <Eyebrow variant="section">{label}</Eyebrow>}
-          <SectionHeading level={2} className="mb-3">
-            {title}
-          </SectionHeading>
-          {description && (
-            <LeadText className="mb-10">{description}</LeadText>
-          )}
-        </Reveal>
-        <Reveal delay={0.08}>{children}</Reveal>
+        <div className="landing-section-head landing-reveal" data-split={description ? 'true' : 'false'}>
+          <div>
+            {label && <Eyebrow variant="section">{label}</Eyebrow>}
+            <h2 id={headingId} className="landing-section-title font-display text-balance">
+              {title}
+            </h2>
+          </div>
+          {description && <LeadText className="lg:justify-self-end">{description}</LeadText>}
+        </div>
+        <Reveal>{children}</Reveal>
       </div>
     </section>
   )

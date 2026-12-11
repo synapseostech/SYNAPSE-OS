@@ -1,19 +1,9 @@
-'use client'
-
 import Link from 'next/link'
-import { motion, useReducedMotion } from 'framer-motion'
-import {
-  ArrowRight,
-  Building2,
-  CheckCircle2,
-  FlaskConical,
-  Pill,
-  Shield,
-  Stethoscope,
-} from 'lucide-react'
+import type { CSSProperties } from 'react'
+import { ArrowRight, Building2, Check, FlaskConical, Pill, Shield, Stethoscope } from 'lucide-react'
 import { PUBLIC_STORY, HEADLINE_METRICS } from '@synapse/config/manifest'
 import { AvatarCluster } from './AvatarCluster'
-import { BodyText, DisplayHeading, Eyebrow, LeadText } from '../typography'
+import { DisplayHeading, Eyebrow } from '../typography'
 
 const COMPLIANCE = [
   'ICD-11 2026 (development)',
@@ -30,21 +20,24 @@ const PREVIEW_CARDS = [
     title: 'OPD & encounters',
     metric: 'Queue → consult → bill',
     detail: 'Signed notes, ICD-11, fee schedules',
-    accent: 'var(--brand-orange)',
+    accent: 'var(--tone-orange)',
+    bars: [40, 65, 52, 80, 72],
   },
   {
     icon: FlaskConical,
     title: 'Lab',
     metric: 'Order → result → verify',
     detail: 'Orders, results, and verification workflows',
-    accent: 'var(--brand-gold)',
+    accent: 'var(--tone-gold)',
+    bars: [55, 38, 70, 60, 85],
   },
   {
     icon: Pill,
     title: 'Pharmacy & revenue',
     metric: 'FEFO · dispense · receipts',
     detail: 'Batch stock, dispense bridge, and receipts',
-    accent: '#22C55E',
+    accent: 'var(--tone-green)',
+    bars: [62, 74, 58, 88, 79],
   },
 ]
 
@@ -55,173 +48,142 @@ const LIVE_SURFACES = [
   { label: 'Personal health app', href: 'https://app.synapseos.tech', status: 'Sign up' },
 ]
 
-export function LandingHero() {
-  const reduceMotion = useReducedMotion()
+const enter = (delay: number) => ({ '--enter-delay': `${delay}s` }) as CSSProperties
 
+/**
+ * Server-rendered hero: the headline paints with the HTML, with no
+ * hydration gate on LCP. Entrance motion is CSS-only and skipped for
+ * reduced motion; the headline itself never animates.
+ */
+export function LandingHero() {
   return (
-    <section className="landing-hero">
+    <section className="landing-hero" aria-labelledby="landing-hero-title">
       <div className="landing-hero-bg" aria-hidden />
       <div className="landing-hero-grid" aria-hidden />
-      <div className="landing-hero-aurora" aria-hidden />
-      <div className="landing-container relative z-[1] grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
+      <div className="landing-container landing-hero-layout">
         <div>
-          <motion.div
-            initial={reduceMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45 }}
-            className="mb-6"
-          >
-            <Eyebrow>
-              Health management platform · Kampala, Uganda
-            </Eyebrow>
-          </motion.div>
+          <Eyebrow className="mb-6">
+            <span className="landing-live-dot" aria-hidden />
+            Health management platform · Kampala, Uganda
+          </Eyebrow>
 
-          <motion.div
-            initial={reduceMotion ? false : { opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.05 }}
-            className="mb-6"
-          >
-            <DisplayHeading size="xl" className="landing-hero-title !max-w-none">
-              {PUBLIC_STORY.heroTitle}
-            </DisplayHeading>
-          </motion.div>
+          <DisplayHeading id="landing-hero-title" size="xl" className="landing-hero-title mb-6">
+            {PUBLIC_STORY.heroTitle}
+          </DisplayHeading>
 
-          <motion.div
-            initial={reduceMotion ? false : { opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-            className="mb-8"
-          >
-            <LeadText>{PUBLIC_STORY.heroSupport}</LeadText>
-          </motion.div>
+          <p className="landing-hero-lead mb-8">{PUBLIC_STORY.heroSupport}</p>
 
-          <motion.div
-            initial={reduceMotion ? false : { opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.15 }}
-            className="mb-4 flex flex-wrap items-center gap-3"
-          >
+          <div className="landing-hero-ctas landing-enter mb-4" style={enter(0.05)}>
             <a
               href="https://demo.synapseos.tech"
               target="_blank"
               rel="noopener noreferrer"
-              className="landing-btn-primary glow-ring inline-flex items-center gap-2 px-6 py-3.5"
+              className="landing-btn-primary landing-btn-lg"
             >
               Open live demo
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-4 w-4" aria-hidden />
             </a>
-            <Link href="/apply" className="landing-btn-secondary inline-flex items-center gap-2 px-6 py-3.5">
-              <Building2 className="h-4 w-4" style={{ color: 'var(--brand-gold)' }} />
+            <Link href="/apply" className="landing-btn-secondary landing-btn-lg">
+              <Building2 className="h-4 w-4" style={{ color: 'var(--brand-gold)' }} aria-hidden />
               Apply for pilot
             </Link>
-            <a href="#pharm" className="landing-btn-secondary inline-flex items-center gap-2 px-6 py-3.5">
-              <Pill className="h-4 w-4" style={{ color: 'var(--brand-teal)' }} />
+            <a href="#pharm" className="landing-btn-secondary landing-btn-lg">
+              <Pill className="h-4 w-4" style={{ color: 'var(--brand-teal)' }} aria-hidden />
               Get Synapse Pharm
             </a>
-            <Link href="#platform" className="landing-btn-secondary inline-flex items-center gap-2 px-6 py-3.5">
+            <Link href="#platform" className="landing-btn-secondary landing-btn-lg">
               Explore the platform
             </Link>
-          </motion.div>
+          </div>
           <p className="mb-10 text-caption" style={{ color: 'var(--text-muted)' }}>
             Preview APK for staff &amp; pharmacy roles · sideload on Android · updates via Expo builds
           </p>
 
-          <motion.div
-            initial={reduceMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.2 }}
-            className="mb-10"
-          >
+          <div className="landing-enter mb-8" style={enter(0.12)}>
             <AvatarCluster />
-          </motion.div>
+          </div>
 
-          <motion.ul
-            initial={reduceMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.22 }}
-            className="mb-10 grid gap-2 sm:grid-cols-2"
-          >
+          <ul className="landing-compliance landing-enter mb-10" style={enter(0.16)}>
             {COMPLIANCE.map((item) => (
-              <li key={item} className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--brand-teal)' }} />
-                <BodyText as="span" size="sm" className="!max-w-none">
-                  {item}
-                </BodyText>
+              <li key={item}>
+                <span className="landing-check" aria-hidden>
+                  <Check className="h-3 w-3" strokeWidth={3} />
+                </span>
+                <span>{item}</span>
               </li>
             ))}
-          </motion.ul>
+          </ul>
 
-          <motion.div
-            initial={reduceMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.28 }}
-            className="landing-stat-row grid grid-cols-2 gap-px sm:grid-cols-4"
-          >
+          <div className="landing-stat-row landing-enter" style={enter(0.2)}>
             {HEADLINE_METRICS.map((stat) => (
-              <div key={stat.id} className="landing-stat-cell px-4 py-4">
-                <p className="font-display text-heading-2 tracking-tight">{stat.value}</p>
+              <div key={stat.id} className="landing-stat-cell">
+                <p className="landing-stat-value font-display">{stat.value}</p>
                 <p className="mt-1 text-caption leading-snug" style={{ color: 'var(--text-muted)' }}>
                   {stat.label}
                 </p>
               </div>
             ))}
-          </motion.div>
+          </div>
         </div>
 
-        <motion.div
-          initial={reduceMotion ? false : { opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.55, delay: 0.12 }}
-          className="landing-preview-wrap mx-auto w-full max-w-lg lg:max-w-none"
-        >
-          <div className="landing-preview landing-preview-float">
-            <div className="landing-preview-header">
-              <div>
-                <p className="type-overline" style={{ color: 'var(--text-muted)' }}>
-                  Clinical operating layer
-                </p>
-                <p className="mt-1 text-sm font-medium">Mulago General · Tenant dashboard</p>
-              </div>
-              <span className="landing-status-pill">
-                <span className="landing-status-dot" />
-                Synced
-              </span>
+        <div className="landing-preview-wrap landing-enter mx-auto w-full max-w-xl lg:max-w-none" style={enter(0.1)}>
+          <div className="landing-preview">
+            <div className="landing-preview-chrome" aria-hidden>
+              <span />
+              <span />
+              <span />
+              <i />
             </div>
-
-            <div className="space-y-3">
-              {PREVIEW_CARDS.map((card) => (
-                <div key={card.title} className="landing-preview-card">
-                  <div
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
-                    style={{ background: `${card.accent}14`, color: card.accent }}
-                  >
-                    <card.icon className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold">{card.title}</p>
-                    <p className="text-xs font-medium" style={{ color: card.accent }}>
-                      {card.metric}
-                    </p>
-                    <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {card.detail}
-                    </p>
-                  </div>
+            <div className="landing-preview-body">
+              <div className="landing-preview-header">
+                <div>
+                  <p className="type-overline" style={{ color: 'var(--text-muted)' }}>
+                    Clinical operating layer
+                  </p>
+                  <p className="mt-1 text-[0.9375rem] font-semibold tracking-tight">Mulago General · Tenant dashboard</p>
                 </div>
-              ))}
-            </div>
+                <span className="landing-status-pill">
+                  <span className="landing-status-dot" aria-hidden />
+                  Synced
+                </span>
+              </div>
 
-            <div className="landing-preview-note">
-              <Shield className="h-4 w-4 shrink-0" style={{ color: 'var(--brand-gold)' }} />
-              <span>AI suggestions require clinician review. They are never auto-submitted to the chart.</span>
+              <div className="landing-preview-flow">
+                {PREVIEW_CARDS.map((card) => (
+                  <div key={card.title} className="landing-preview-card" style={{ '--accent': card.accent } as CSSProperties}>
+                    <span className="landing-icon-tile" aria-hidden>
+                      <card.icon className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold">{card.title}</p>
+                      <p className="text-xs font-semibold" style={{ color: card.accent }}>
+                        {card.metric}
+                      </p>
+                      <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                        {card.detail}
+                      </p>
+                    </div>
+                    <span className="landing-preview-meter" aria-hidden>
+                      {card.bars.map((h, i) => (
+                        <span key={i} style={{ height: `${h}%` }} />
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="landing-preview-note">
+                <Shield className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--brand-gold)' }} aria-hidden />
+                <span>AI suggestions require clinician review. They are never auto-submitted to the chart.</span>
+              </div>
             </div>
           </div>
-        </motion.div>
+        </div>
       </div>
 
-      <div className="landing-container relative z-[1] mt-14 border-t pt-8" style={{ borderColor: 'var(--border-subtle)' }}>
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+      <div className="landing-container">
+        <div className="landing-try">
+          <span className="mr-1 text-xs font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--text-muted)' }}>
             Try now
           </span>
           {LIVE_SURFACES.map((s) => (

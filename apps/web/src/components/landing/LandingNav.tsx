@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Menu, X } from 'lucide-react'
 import { SynapseLogo } from '../SynapseLogo'
 import { ThemeToggle } from '../ThemeToggle'
+import './landing.css'
 
 const NAV = [
   ['/products/os', 'Products'],
@@ -45,7 +46,7 @@ export function LandingNav() {
           <SynapseLogo size="md" className="hidden sm:flex" />
         </Link>
 
-        <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
+        <nav className="hidden items-center gap-7 lg:flex" aria-label="Main">
           {NAV.map(([href, label]) => (
             <a key={label} href={href} className="landing-nav-link">
               {label}
@@ -106,7 +107,7 @@ export function LandingNav() {
                 onClick={() => setOpen(false)}
               >
                 Book a Meeting
-                <ArrowRight className="ml-1.5 h-4 w-4" />
+                <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
               <Link
                 href="/pricing"
