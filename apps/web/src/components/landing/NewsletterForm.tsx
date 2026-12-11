@@ -2,7 +2,7 @@
 import { useState } from 'react'
 
 export function NewsletterForm() {
-  const [email,  setEmail]  = useState('')
+  const [email, setEmail] = useState('')
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
 
   async function handleSubmit(e: React.FormEvent) {
@@ -25,17 +25,21 @@ export function NewsletterForm() {
 
   if (status === 'success') {
     return (
-      <div className="text-center py-2" style={{ animation: 'fadeInUp 0.4s ease forwards' }}>
+      <div className="py-2 text-center" role="status" style={{ animation: 'fadeInUp 0.4s ease forwards' }}>
         <div
-          className="inline-flex items-center justify-center w-12 h-12 rounded-full mb-3 text-xl"
-          style={{ background: 'rgba(34,197,94,0.15)', border: '1px solid rgba(34,197,94,0.3)' }}
+          className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-full text-xl"
+          style={{
+            background: 'color-mix(in srgb, var(--tone-green) 14%, transparent)',
+            border: '1px solid color-mix(in srgb, var(--tone-green) 32%, transparent)',
+            color: 'var(--tone-green)',
+          }}
         >
           ✓
         </div>
-        <p className="font-display font-semibold text-base" style={{ color: '#22C55E' }}>
+        <p className="font-display text-base font-semibold" style={{ color: 'var(--tone-green)' }}>
           You&apos;re on the list.
         </p>
-        <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
+        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
           We&apos;ll notify you about new features, pilots, and releases.
         </p>
       </div>
@@ -43,39 +47,24 @@ export function NewsletterForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="w-full max-w-sm mx-auto">
-      <div className="flex gap-2">
+    <form onSubmit={handleSubmit} className="mx-auto w-full max-w-md">
+      <div className="flex flex-col gap-2 min-[420px]:flex-row">
         <input
           type="email"
+          aria-label="Email address"
+          autoComplete="email"
           value={email}
-          onChange={e => setEmail(e.target.value)}
+          onChange={(e) => setEmail(e.target.value)}
           placeholder="your@email.com"
           required
-          className="flex-1 px-4 py-3 rounded-xl text-sm transition-all"
-          style={{
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border-edge)',
-            color: 'var(--text-primary)',
-            outline: 'none',
-          }}
-          onFocus={e => (e.target.style.borderColor = 'var(--brand-gold)')}
-          onBlur={e  => (e.target.style.borderColor = 'var(--border-edge)')}
+          className="landing-input flex-1"
         />
-        <button
-          type="submit"
-          disabled={status === 'loading'}
-          className="px-5 py-3 rounded-xl font-bold text-sm transition-all"
-          style={{
-            background: 'var(--brand-orange)',
-            color: '#07070A',
-            opacity: status === 'loading' ? 0.7 : 1,
-          }}
-        >
+        <button type="submit" disabled={status === 'loading'} className="landing-btn-primary min-h-[2.75rem] px-5 disabled:opacity-70">
           {status === 'loading' ? '…' : 'Subscribe'}
         </button>
       </div>
       {status === 'error' && (
-        <p className="text-xs mt-2 text-center" style={{ color: '#EF4444' }}>
+        <p className="mt-2 text-center text-xs" role="alert" style={{ color: 'var(--tone-red)' }}>
           Something went wrong. Please try again.
         </p>
       )}

@@ -1,7 +1,5 @@
-'use client'
-
 import Link from 'next/link'
-import { motion, useReducedMotion } from 'framer-motion'
+import type { CSSProperties } from 'react'
 import {
   ClipboardList,
   Download,
@@ -10,6 +8,7 @@ import {
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react'
+import { Reveal } from './Reveal'
 
 type CapItem = {
   label: string
@@ -29,7 +28,7 @@ const GROUPS: CapGroup[] = [
     title: 'Clinical',
     blurb: 'Records that follow the encounter',
     icon: ClipboardList,
-    accent: 'var(--brand-orange)',
+    accent: 'var(--tone-orange)',
     items: [
       { label: 'ICD-11 coding on clinical output' },
       { label: 'Uganda Clinical Guidelines in workflow' },
@@ -41,7 +40,7 @@ const GROUPS: CapGroup[] = [
     title: 'Pharmacy & mobile',
     blurb: 'Counter ops and companion app',
     icon: Pill,
-    accent: 'var(--brand-teal)',
+    accent: 'var(--tone-teal)',
     items: [
       { label: 'Pharmacy FEFO + POS' },
       { label: 'Inventory & receipts' },
@@ -52,7 +51,7 @@ const GROUPS: CapGroup[] = [
     title: 'Trust & security',
     blurb: 'Tenant isolation by default',
     icon: ShieldCheck,
-    accent: 'var(--brand-gold)',
+    accent: 'var(--tone-gold)',
     items: [
       { label: 'Row-level tenant isolation' },
       { label: 'Session audit & revocation' },
@@ -63,7 +62,7 @@ const GROUPS: CapGroup[] = [
     title: 'Interoperability',
     blurb: 'Honest roadmap, not vapourware',
     icon: Radio,
-    accent: '#22C55E',
+    accent: 'var(--tone-green)',
     items: [
       { label: 'FHIR R4', status: 'roadmap' },
       { label: 'DHIS2 export', status: 'pilot' },
@@ -79,8 +78,6 @@ const STATUS_LABEL: Record<NonNullable<CapItem['status']>, string> = {
 }
 
 export function TrustMarquee() {
-  const reduceMotion = useReducedMotion()
-
   return (
     <div className="landing-trust-bar">
       <div className="landing-container">
@@ -92,26 +89,20 @@ export function TrustMarquee() {
             </p>
           </div>
           <Link href="/download/android" className="landing-trust-app-cta">
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" aria-hidden />
             Get the Android app
           </Link>
         </div>
 
-        <div className="landing-trust-pillars">
-          {GROUPS.map((group, i) => (
-            <motion.article
+        <Reveal className="landing-trust-pillars">
+          {GROUPS.map((group) => (
+            <article
               key={group.title}
               className="landing-trust-pillar"
-              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-40px' }}
-              transition={{ duration: 0.35, delay: reduceMotion ? 0 : i * 0.05 }}
+              style={{ '--accent': group.accent } as CSSProperties}
             >
               <div className="landing-trust-pillar-top">
-                <span
-                  className="landing-trust-icon"
-                  style={{ background: `color-mix(in srgb, ${group.accent} 16%, transparent)`, color: group.accent }}
-                >
+                <span className="landing-trust-icon">
                   <group.icon className="h-4 w-4" aria-hidden />
                 </span>
                 <div className="min-w-0">
@@ -122,26 +113,19 @@ export function TrustMarquee() {
               <ul className="landing-trust-list">
                 {group.items.map((item) => (
                   <li key={item.label} className="landing-trust-list-item">
-                    <span
-                      className="landing-trust-dot"
-                      style={{ background: group.accent }}
-                      aria-hidden
-                    />
+                    <span className="landing-trust-dot" aria-hidden />
                     <span className="landing-trust-list-label">{item.label}</span>
                     {item.status ? (
-                      <span
-                        className="landing-trust-status"
-                        data-status={item.status}
-                      >
+                      <span className="landing-trust-status" data-status={item.status}>
                         {STATUS_LABEL[item.status]}
                       </span>
                     ) : null}
                   </li>
                 ))}
               </ul>
-            </motion.article>
+            </article>
           ))}
-        </div>
+        </Reveal>
       </div>
     </div>
   )

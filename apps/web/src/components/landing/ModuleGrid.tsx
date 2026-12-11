@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 
 type Module = { abbr: string; name: string; desc: string }
 
@@ -12,20 +13,25 @@ export function ModuleGrid({ modules }: { modules: Module[] }) {
 
   return (
     <div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      <ul id="landing-module-list" className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
         {visible.map((m) => (
-          <div key={m.name} className="landing-card landing-card-quiet !p-4">
-            <span className="mb-2 inline-block rounded-md border border-subtle bg-elevated px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-secondary-color">
-              {m.abbr}
-            </span>
-            <p className="text-sm font-semibold text-primary-color">{m.name}</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-color">{m.desc}</p>
-          </div>
+          <li key={m.name} className="landing-card landing-card-quiet landing-module !p-5">
+            <span className="landing-module-abbr">{m.abbr}</span>
+            <p className="text-[0.9375rem] font-semibold tracking-tight text-primary-color">{m.name}</p>
+            <p className="text-xs leading-relaxed text-muted-color">{m.desc}</p>
+          </li>
         ))}
-      </div>
+      </ul>
       {modules.length > INITIAL_COUNT && (
-        <button type="button" onClick={() => setExpanded((v) => !v)} className="landing-btn-secondary mt-6">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          aria-controls="landing-module-list"
+          className="landing-btn-secondary mt-6"
+        >
           {expanded ? 'Show fewer modules' : `Show all ${modules.length} modules`}
+          <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden />
         </button>
       )}
     </div>
